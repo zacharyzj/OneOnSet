@@ -8,13 +8,15 @@ import { chooseDirectory, cloudArchive, directoryArchive, disconnectArchive } fr
 import type { ArchiveTarget } from './archiveFormat.ts'
 
 type ConnectProps = {
+  autoConnect?: boolean
   working: boolean
   run: (stage: string, task: (signal: AbortSignal) => Promise<void>) => void
   connected: (store: ArchiveTarget, session?: CloudSession, keys?: string[]) => Promise<void>
   clear: () => void
 }
 
-export function ArchiveConnect({ working, run, connected, clear }: ConnectProps) {
+export function ArchiveConnect({ working, run, connected, clear, autoConnect }: ConnectProps) {
+  const [automatic, setAutomatic] = useState(autoConnect)
   const [kind, setKind] = useState<CloudKind>('alipan')
   const [method, setMethod] = useState<'direct' | 'folder' | 'developer'>('direct')
   const [qr, setQr] = useState('')
@@ -45,6 +47,7 @@ export function ArchiveConnect({ working, run, connected, clear }: ConnectProps)
     connect(kind, fields, ali)
   }
   function connect(provider: CloudKind, fields: Record<string, unknown>, openQr = false, start = false) {
+    setAutomatic(false)
     run(
       openQr
         ? '等待扫码授权'
@@ -108,6 +111,7 @@ export function ArchiveConnect({ working, run, connected, clear }: ConnectProps)
             disabled={working}
             aria-pressed={kind === id}
             onClick={() => {
+              setAutomatic(false)
               setKind(id)
               setMethod('direct')
               clear()
@@ -132,6 +136,7 @@ export function ArchiveConnect({ working, run, connected, clear }: ConnectProps)
               disabled={working}
               aria-pressed={method === id}
               onClick={() => {
+                setAutomatic(false)
                 setMethod(id)
                 clear()
               }}
@@ -148,7 +153,15 @@ export function ArchiveConnect({ working, run, connected, clear }: ConnectProps)
         <OpenListControl
           working={working}
           run={run}
-          login={(drive, linked, start) => connect('openlist', { login: !linked, drive }, !linked, start)}
+          autoConnect={automatic}
+          login={(drive, linked, start, remember) =>
+            connect(
+              'openlist',
+              { login: !linked, drive, ...(remember ? { remember: true } : {}) },
+              !linked,
+              start,
+            )
+          }
         />
       ) : ali && method === 'folder' ? (
         <div className="archive-folder">
@@ -262,7 +275,7 @@ export function ArchiveConnect({ working, run, connected, clear }: ConnectProps)
       )}
       <footer>
         <ShieldCheck size={16} />
-        项目归档保留剧本、分镜、素材和历史版本。恢复时创建独立副本。
+        可选择单版定稿或全量快照。恢复时创建独立副本。
       </footer>
     </div>
   )

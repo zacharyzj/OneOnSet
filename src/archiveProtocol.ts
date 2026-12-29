@@ -15,7 +15,16 @@ export function objectLimit(name: string) {
 }
 export type CloudKind = 'alipan' | 'oss' | 's3' | 'openlist' | 'webdav'
 export type OpenListPhase =
-  'unsupported' | 'missing' | 'invalid' | 'installing' | 'installed' | 'starting' | 'running' | 'stopping'
+  | 'unsupported'
+  | 'missing'
+  | 'invalid'
+  | 'installing'
+  | 'installed'
+  | 'starting'
+  | 'running'
+  | 'stopping'
+  | 'restoring'
+  | 'saving'
 export type OpenListStatus = {
   version: string
   phase: OpenListPhase
@@ -23,8 +32,11 @@ export type OpenListStatus = {
   total: number
   port?: number
   drive?: string
+  canRemember?: boolean
+  remembered?: boolean
+  notice?: string
 }
-export type CloudSession = { id: string; label: string; kind: CloudKind }
+export type CloudSession = { id: string; label: string; kind: CloudKind; notice?: string }
 export type ScanLogin = { id: string; qr: string }
 export type ScanResult = { connected?: CloudSession; scanned?: boolean }
 export type CloudCommand = Record<string, unknown>

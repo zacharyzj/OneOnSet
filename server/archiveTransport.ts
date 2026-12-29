@@ -4,6 +4,7 @@ import type { CloudCommand } from '../src/archiveProtocol.ts'
 
 export interface Bucket {
   label: string
+  readonly notice?: string
   list(signal: AbortSignal): Promise<string[]>
   read(name: string, signal: AbortSignal): Promise<Uint8Array>
   write(name: string, bytes: Uint8Array, signal: AbortSignal): Promise<void>

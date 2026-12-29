@@ -42,7 +42,8 @@ export function archiveGateway(
     return bucket
   }
   function connected(id: string): CloudSession {
-    return { id, kind: get(id).kind, label: storage(id).label }
+    const { label, notice } = storage(id)
+    return { id, kind: get(id).kind, label, ...(notice ? { notice } : {}) }
   }
   async function command(data: CloudCommand, signal: AbortSignal) {
     expire()

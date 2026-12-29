@@ -470,6 +470,8 @@ if (desktop || (packaged && process.argv.includes('--supervised'))) {
   process.once('SIGTERM', shutdown)
 }
 server.listen(port, host, () => {
+  // Restore only after binding this workspace. Offline drives never delay the editor.
+  void openList.restore()
   if (desktop) console.log('READY')
   else showStudio()
 })

@@ -587,3 +587,121 @@ test('本机组件仅接受同源控制且不会接收任意下载地址', async
   expect((await result.json()).value.phase).toMatch(/^(missing|invalid|unsupported|running|installed)$/)
   expect((await request.post(target, { headers, data: { action: 'run-command' } })).status()).toBe(400)
 })
+
+test('记住此设备默认关闭，扫码选择后重新打开云归档可自动连接，主动忘记后恢复扫码入口', async ({ page }) => {
+  let drive = ''
+  let saved = false
+  let qrCount = 0
+  let reconnected = 0
+  let forgot = 0
+  let phase = 'running'
+  await page.route('**/api/openlist', (r) => {
+    const data = r.request().postDataJSON()
+    if (data.action === 'forget') {
+      forgot++
+      drive = ''
+      saved = false
+      phase = 'installed'
+    }
+    return r.fulfill({
+      json: {
+        value: {
+          version: '4.2.10',
+          phase,
+          drive,
+          canRemember: true,
+          remembered: saved,
+          received: 0,
+          total: 59999218,
+        },
+      },
+    })
+  })
+  await page.route('**/api/archive', (r) => {
+    const data = r.request().postDataJSON()
+    const connected = { kind: 'openlist', id: 'test-device', label: '阿里云盘 · 备份盘 · 已记住此设备' }
+    let value: unknown = []
+    if (data.action === 'connect' && data.login) {
+      qrCount++
+      expect(data).toEqual({
+        action: 'connect',
+        kind: 'openlist',
+        drive: 'backup',
+        login: true,
+        remember: true,
+      })
+      value = {
+        id: connected.id,
+        qr: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAOFSZr8AAAAASUVORK5CYII=',
+      }
+    } else if (data.action === 'poll') {
+      drive = '备份盘'
+      saved = true
+      value = { connected }
+    } else if (data.action === 'connect') {
+      expect(data.login).toBe(false)
+      reconnected++
+      value = { connected, keys: [] }
+    }
+    return r.fulfill({ json: { value } })
+  })
+  const panel = await setup(page)
+  const button = (name: string) => panel.getByRole('button', { name, exact: true })
+  const box = panel.getByRole('checkbox', { name: /记住此设备/ })
+  await expect(box).toBeVisible()
+  await expect(box).not.toBeChecked()
+  await box.check()
+  await panel.getByLabel('云盘类型').selectOption('backup')
+  await button('获取登录二维码').click()
+  await expect(panel.locator('.archive-path')).toContainText('备份盘')
+  await button('关闭').click()
+  await page.reload()
+  await page.getByRole('button', { name: '云归档', exact: true }).click()
+  await expect(panel.locator('.archive-path')).toContainText('已记住此设备')
+  expect(qrCount).toBe(1)
+  expect(reconnected).toBe(1)
+  await button('切换存储').click()
+  await expect(button('连接已授权云盘')).toBeVisible()
+  await button('退出并忘记此设备').click()
+  await expect(button('启动并扫码登录')).toBeVisible()
+  expect(forgot).toBe(1)
+  expect(reconnected).toBe(1)
+  await expect(box).not.toBeChecked()
+})
+
+test('离线时保留设备登录，恢复失败可重试或忘记，不会自动取二维码', async ({ page }) => {
+  let linked = false
+  let calls = 0
+  await page.route('**/api/openlist', (r) => {
+    const data = r.request().postDataJSON()
+    if (data.action === 'start') linked = true
+    return r.fulfill({
+      json: {
+        value: {
+          version: '4.2.10',
+          phase: linked ? 'running' : 'installed',
+          remembered: true,
+          canRemember: true,
+          ...(linked ? { drive: '资源库' } : { notice: '暂时无法恢复阿里云盘登录。请检查网络后重试。' }),
+        },
+      },
+    })
+  })
+  await page.route('**/api/archive', (r) => {
+    const data = r.request().postDataJSON()
+    if (data.action === 'connect') {
+      expect(data.login).toBe(false)
+      calls++
+    }
+    return r.fulfill({
+      json: { value: { keys: [], connected: { kind: 'openlist', id: 'recovered', label: '资源库' } } },
+    })
+  })
+  const panel = await setup(page)
+  await expect(panel.getByRole('alert')).toContainText('网络')
+  await expect(panel.getByRole('button', { name: '忘记此设备' })).toBeVisible()
+  expect(calls).toBe(0)
+  await panel.getByRole('button', { name: '恢复登录' }).click()
+  await expect(panel.locator('.archive-path')).toContainText('资源库')
+  expect(calls).toBe(1)
+})

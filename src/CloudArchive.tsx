@@ -82,6 +82,7 @@ export function CloudArchive(props: Props) {
   const { initialId, projects } = props
   const current = useRef(props)
   current.current = props
+  const [autoConnect, setAutoConnect] = useState(true)
   const [target, setTarget] = useState<ArchiveTarget>()
   const [account, setAccount] = useState<CloudSession>()
   const [projectId, select] = useState('')
@@ -123,7 +124,10 @@ export function CloudArchive(props: Props) {
     setConfirmation('')
   }
   useEffect(() => {
-    if (initialId === undefined) return
+    if (initialId === undefined) {
+      setAutoConnect(true)
+      return
+    }
     select(initialId || current.current.projects[0]?.id || '')
     setTab('backup')
     setExtras(undefined)
@@ -181,6 +185,7 @@ export function CloudArchive(props: Props) {
       )
   }
   function disconnect() {
+    setAutoConnect(false)
     if (account) void disconnectArchive(account.id)
     resetDraft()
     setAccount(undefined)
@@ -355,7 +360,7 @@ export function CloudArchive(props: Props) {
     <Modal wide title="云归档" close={close}>
       <section className="archive-panel">
         {!target ? (
-          <ArchiveConnect {...{ working: disabled, run, connected, clear }} />
+          <ArchiveConnect {...{ working: disabled, run, connected, clear, autoConnect }} />
         ) : (
           <>
             <div className="archive-path row">
@@ -366,6 +371,11 @@ export function CloudArchive(props: Props) {
                 切换存储
               </button>
             </div>
+            {account?.notice && (
+              <p className="archive-alert" role="alert">
+                {account.notice}
+              </p>
+            )}
             <div className="archive-method archive-tabs">
               <button
                 disabled={disabled}

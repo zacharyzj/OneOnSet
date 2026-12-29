@@ -10,15 +10,17 @@ import {
   Play,
   QrCode,
   RefreshCw,
+  ShieldCheck,
 } from 'lucide-react'
 import { api, message } from './api.ts'
 import type { OpenListStatus } from './archiveProtocol.ts'
 
-type Action = 'install' | 'start' | 'stop'
+type Action = 'install' | 'start' | 'stop' | 'remember' | 'forget'
 type Props = {
   working?: boolean
   run?: (label: string, task: (signal: AbortSignal) => Promise<void>) => void
-  login?: (drive: string, linked: boolean, start: boolean) => void
+  autoConnect?: boolean
+  login?: (drive: string, linked: boolean, start: boolean, remember?: boolean) => void
 }
 const titles = {
   unsupported: '当前系统请连接 WebDAV',
@@ -27,15 +29,20 @@ const titles = {
   installing: '正在安装',
   installed: '已停止',
   starting: '正在启动',
+  saving: '正在加密保存',
+  restoring: '正在恢复阿里云盘登录',
   running: '运行中',
   stopping: '正在停止',
 }
 const control = (action: Action | 'status', signal: AbortSignal) =>
   api<OpenListStatus>('openlist', { action }, signal)
-export function OpenListControl({ working, run, login }: Props) {
+const changingPhases = new Set(['installing', 'starting', 'stopping', 'restoring', 'saving'])
+export function OpenListControl({ working, run, login, autoConnect }: Props) {
   const [status, set] = useState<OpenListStatus>()
   const [busy, act] = useState<Action>()
   const [error, fail] = useState('')
+  const [remember, chooseRemember] = useState(false)
+  const attempted = useRef(false)
   const [drive, pick] = useState('resource')
   const [tick, refresh] = useState(0)
   const local = useRef<AbortController | undefined>(undefined)
@@ -48,10 +55,7 @@ export function OpenListControl({ working, run, login }: Props) {
         const state = await control('status', ctrl.signal)
         if (ctrl.signal.aborted) return
         set(state)
-        timer = window.setTimeout(
-          update,
-          busy || ['installing', 'starting', 'stopping'].includes(state.phase) ? 500 : 7000,
-        )
+        timer = window.setTimeout(update, busy || changingPhases.has(state.phase) ? 500 : 7000)
       } catch (e) {
         if (!ctrl.signal.aborted) fail(message(e))
       }
@@ -65,16 +69,33 @@ export function OpenListControl({ working, run, login }: Props) {
   const phase = status?.phase
   const install = phase === 'missing' || phase === 'invalid'
   const running = phase === 'running'
-  const changing = !!busy || phase === 'installing' || phase === 'starting' || phase === 'stopping'
+  const changing = !!busy || (!!phase && changingPhases.has(phase))
   const locked = !!working || changing
+  const remembered = !!status?.remembered
+  useEffect(() => {
+    if (
+      autoConnect &&
+      login &&
+      running &&
+      remembered &&
+      status?.drive &&
+      !status.notice &&
+      !locked &&
+      !attempted.current
+    ) {
+      attempted.current = true
+      login('', true, false)
+    }
+  }, [autoConnect, login, running, remembered, status, locked])
   function operate(action: Action) {
     if (locked) return
-    const label =
-      action === 'install'
-        ? '下载并校验 OpenList'
-        : action === 'start'
-          ? '启动本机 OpenList'
-          : '停止本机 OpenList'
+    const label = {
+      install: '下载并校验 OpenList',
+      start: remembered ? '恢复阿里云盘登录' : '启动本机 OpenList',
+      stop: '停止本机 OpenList',
+      remember: '加密保存阿里云盘登录',
+      forget: '退出账号并清除本机登录记录',
+    }[action]
     async function task(signal: AbortSignal) {
       act(action)
       fail('')
@@ -144,13 +165,30 @@ export function OpenListControl({ working, run, login }: Props) {
           {phase === 'installed' && (
             <button type="button" className="btn" disabled={locked} onClick={() => operate('start')}>
               <Play size={14} />
-              启动
+              {remembered ? '恢复登录' : '启动'}
             </button>
           )}
-          {running && (
-            <button type="button" className="btn" disabled={locked} onClick={() => operate('stop')}>
+          {running && status?.drive && status.canRemember && (!remembered || status.notice) && (
+            <button type="button" className="btn" disabled={locked} onClick={() => operate('remember')}>
+              <ShieldCheck size={15} />
+              {status.notice ? '重试保存登录' : '记住此设备'}
+            </button>
+          )}
+          {(running || remembered) && (
+            <button
+              type="button"
+              className="btn"
+              disabled={locked}
+              onClick={() => operate(remembered ? 'forget' : 'stop')}
+            >
               <CircleStop size={15} />
-              {status?.drive ? '停止并退出账号' : '停止'}
+              {remembered
+                ? running
+                  ? '退出并忘记此设备'
+                  : '忘记此设备'
+                : status?.drive
+                  ? '停止并退出账号'
+                  : '停止'}
             </button>
           )}
           {!run && busy && (
@@ -170,6 +208,11 @@ export function OpenListControl({ working, run, login }: Props) {
           </small>
         </div>
       )}
+      {status?.notice && !error && !changing && (
+        <p className="archive-alert" role="alert">
+          {status.notice}
+        </p>
+      )}
       {error && (
         <p className="archive-alert" role="alert">
           {error}
@@ -182,6 +225,13 @@ export function OpenListControl({ working, run, login }: Props) {
               <h3>本机安装支持 Windows x64</h3>
               <p>可通过上方 WebDAV 连接已有的 OpenList，或选择客户端文件夹、开放平台扫码。</p>
             </>
+          ) : phase === 'restoring' ? (
+            <p role="status">正在恢复已记住的账号和云盘…</p>
+          ) : remembered && !status?.drive ? (
+            <>
+              <h3>这台设备已保存登录</h3>
+              <p>可重新连接原来的云盘。要改用其他账号或云盘，请先忘记此设备。</p>
+            </>
           ) : !status?.drive ? (
             <>
               <h3>用阿里云盘 App 扫码登录</h3>
@@ -190,6 +240,19 @@ export function OpenListControl({ working, run, login }: Props) {
                 <small>
                   可选组件 · Windows x64 · 从 GitHub 下载 {mib(status.total)}，安装时校验 SHA-256。
                 </small>
+              )}
+              {status?.canRemember && (
+                <label className="ol-remember">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    disabled={locked}
+                    onChange={(e) => chooseRemember(e.currentTarget.checked)}
+                  />
+                  <span>
+                    记住此设备<small>用当前 Windows 账户加密保存登录信息，下次启动自动登录。</small>
+                  </span>
+                </label>
               )}
               {(running || phase === 'installed') && (
                 <div className="ol-link">
@@ -207,7 +270,7 @@ export function OpenListControl({ working, run, login }: Props) {
                     type="button"
                     disabled={locked}
                     className="primary"
-                    onClick={() => login(drive, false, !running)}
+                    onClick={() => login(drive, false, !running, remember)}
                   >
                     <QrCode size={17} />
                     {running ? '获取登录二维码' : '启动并扫码登录'}
@@ -217,7 +280,9 @@ export function OpenListControl({ working, run, login }: Props) {
               <small>
                 OpenList 在线服务会处理扫码授权和令牌刷新，请核对手机上的文件读写权限。
                 <br />
-                停止组件或正常退出工作室后，会清理本机临时登录数据。
+                {remember
+                  ? '只在私人设备上勾选。随时可退出并忘记此设备。'
+                  : '未勾选时，停止组件或退出工作室会清除临时登录。'}
               </small>
             </>
           ) : (
@@ -234,13 +299,20 @@ export function OpenListControl({ working, run, login }: Props) {
                 连接已授权云盘
               </button>
               <small>
-                本次运行可直接重连。切换账号或盘时，请先停止组件再扫码。撤销应用授权请在阿里云盘内操作。
+                {remembered
+                  ? '已记住此设备，下次启动自动登录。切换账号或盘前，请先退出并忘记此设备。'
+                  : '本次运行可直接重连。切换账号或盘时，请先停止组件再扫码。'}
+                撤销应用授权请在阿里云盘内操作。
               </small>
             </>
           )}
         </div>
       ) : (
-        <small>云归档可选组件。仅管理工作室启动的实例。请在「云归档 → 阿里云盘」扫码授权。</small>
+        <small>
+          {remembered
+            ? '已记住此设备。退出工作室后，下次启动仍会自动登录。'
+            : '云归档可选组件。仅管理工作室启动的实例。请在「云归档 → 阿里云盘」扫码授权。'}
+        </small>
       )}
     </section>
   )

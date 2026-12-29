@@ -155,3 +155,30 @@
     padding-top: 14px;
   }
 }
+
+.ol-service .ol-remember {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  max-width: 440px;
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 12px 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.ol-service .ol-remember input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 2px 0;
+  accent-color: var(--accent);
+}
+.ol-remember small {
+  display: block;
+  margin-top: 3px;
+}
+.ol-remember:has(:checked) {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}

@@ -5,6 +5,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { binaryPath, binaryState, trustedHome } from './openlistInstall.ts'
+import { validLogin } from './openlistDevice.ts'
 import { readLimited } from './archiveTransport.ts'
 
 const local = '127.0.0.1'
@@ -46,6 +47,7 @@ export type OpenListInstance = {
   readonly ended: AbortSignal
   stop: () => Promise<void>
   mount: (refresh: string, drive: string, signal: AbortSignal) => Promise<void>
+  currentRefresh?: (drive: string, signal: AbortSignal) => Promise<string>
   dav: () => { endpoint: string; username: string; password: string }
 }
 
@@ -130,11 +132,11 @@ export async function launchOpenList(
       await delay(150, undefined, { signal })
     }
     let jwt = ''
-    async function post(path: string, body: unknown, sig: AbortSignal) {
+    async function admin(path: string, body: unknown, sig: AbortSignal) {
       const auth = jwt ? { Authorization: jwt } : undefined
       try {
         const result = await fetch(base + '/api/' + path, {
-          method: 'POST',
+          method: body === undefined ? 'GET' : 'POST',
           headers: { 'Content-Type': 'application/json', ...auth },
           redirect: 'error',
           signal: AbortSignal.any([sig, ended.signal, AbortSignal.timeout(90000)]),
@@ -156,21 +158,45 @@ export async function launchOpenList(
         )
       }
     }
-    const user = await post('auth/login', { username, password }, signal)
+    const user = await admin('auth/login', { username, password }, signal)
     if (typeof user?.token !== 'string' || !user.token) throw Error('无法初始化本机 OpenList。')
     jwt = user.token
+    let mountId: number | undefined
+    const mountPath = '/OneOnSet-Ali'
     const account = { username: 'archive', password: randomBytes(32).toString('hex') }
     return {
       port,
       ended: ended.signal,
       stop,
       dav: () => ({ endpoint: base + '/dav/', ...account }),
+      async currentRefresh(drive, sig) {
+        // Mounting and normal DAV requests can both rotate the driver's token.
+        // Query only the exact mount created by this private, pinned child.
+        const failed = '未能更新本机的阿里云盘登录记录。'
+        if (!mountId) throw Error(failed)
+        const data = await admin('admin/storage/get?id=' + mountId, undefined, sig)
+        if (
+          data?.id !== mountId ||
+          data.driver !== 'AliyundriveOpen' ||
+          data.mount_path !== mountPath ||
+          typeof data.addition !== 'string'
+        )
+          throw Error(failed)
+        try {
+          const addition = JSON.parse(data.addition)
+          const refresh = addition.refresh_token
+          if (addition.drive_type !== drive || !validLogin({ refresh, drive })) throw Error(failed)
+          return refresh as string
+        } catch {
+          throw Error(failed)
+        }
+      },
       async mount(refresh, drive, sig) {
-        const result = await post(
+        const result = await admin(
           'admin/storage/create',
           {
             driver: 'AliyundriveOpen',
-            mount_path: '/OneOnSet-Ali',
+            mount_path: mountPath,
             cache_expiration: 0,
             webdav_policy: 'native_proxy',
             web_proxy: true,
@@ -190,15 +216,17 @@ export async function launchOpenList(
           },
           sig,
         )
-        if (!result?.id) throw Error('OpenList 未返回挂载结果，请重启组件后再试。')
+        if (!Number.isSafeInteger(result?.id) || result.id <= 0)
+          throw Error('OpenList 未返回挂载结果，请重启组件后再试。')
+        mountId = result.id
         // The pinned build uses bits 3, 8 and 9 for write content, DAV read and DAV management.
         // The temporary account has no delete/rename/share permissions and cannot leave the mount.
-        await post(
+        await admin(
           'admin/user/create',
           {
             ...account,
             role: 0,
-            base_path: '/OneOnSet-Ali',
+            base_path: mountPath,
             permission: (1 << 3) | (1 << 8) | (1 << 9),
           },
           sig,

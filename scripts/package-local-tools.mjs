@@ -68,6 +68,7 @@ for (const name of [
   ...new Set([
     'docs/releases/v0.5.32.md',
     'docs/releases/v0.5.33.md',
+    'docs/releases/v0.5.34.md',
     ...(existsSync(join(root, notes)) ? [notes] : []),
   ]),
   'docs/qwen-tts.md',
