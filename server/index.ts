@@ -23,6 +23,9 @@ import { defaultTextTimeout, isTimeout, textTimeoutChoices } from '../src/timeou
 import { automationBridge, callDesktop } from './automation.ts'
 import { inspectMcpClients, installMcpClient, mcpClients, type McpClient } from './mcp-clients.ts'
 import { runStdio } from './mcp-stdio.ts'
+import { archiveData, archives } from './archive.ts'
+import { openList } from './openlistService.ts'
+import { cutFiles } from './finalCutFiles.ts'
 
 if (process.argv.includes('--mcp')) {
   await runStdio(callDesktop)
@@ -101,6 +104,9 @@ async function body(req: IncomingMessage, limit = 48 * 1024 * 1024) {
 }
 
 async function api(path: string, data: Record<string, unknown>, signal: AbortSignal) {
+  if (path === '/api/openlist') return openList.control(data, signal)
+  if (path === '/api/archive')
+    return archives.command(data, AbortSignal.any([signal, AbortSignal.timeout(180000)]))
   if (path === '/api/automation') return automation.ui(data, signal)
   if (path === '/api/mcp-clients') {
     if (!automation.enabled) throw Error('本机 MCP 服务未启用。')
@@ -304,7 +310,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
   res.setHeader('X-Frame-Options', 'DENY')
   if (desktop) res.setHeader('Cache-Control', 'no-store')
   const path = req.url!.split('?')[0]
-  if (path === '/api/automation-export') {
+  if (path === '/api/automation-export' || path === '/api/archive-data') {
     if (
       req.method !== 'POST' ||
       req.headers.origin !== 'http://' + authority ||
@@ -312,6 +318,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     )
       return res.writeHead(403).end()
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    if (path === '/api/archive-data') return archiveData(req, res)
     try {
       res.end(JSON.stringify({ value: await automation.saveExport(req) }))
     } catch (e) {
@@ -336,7 +343,19 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     // keeping the WebView connection active while a non-streaming CLI thinks.
     let pulse: NodeJS.Timeout | undefined
     try {
-      const input = await body(req)
+      const input = await body(
+        req,
+        path.startsWith('/api/archive') || path === '/api/openlist' ? 65536 : undefined,
+      )
+      if (path === '/api/archive-cuts') {
+        const value = await cutFiles.list(input.sourceId, controller.signal)
+        if (!res.destroyed) res.end(JSON.stringify({ value }))
+        return
+      }
+      if (path === '/api/archive-cut-file') {
+        await cutFiles.stream(input, controller.signal, res)
+        return
+      }
       if (
         [
           '/api/text',
@@ -346,6 +365,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
           '/api/sound',
           '/api/face-match',
           '/api/start-comfy',
+          '/api/openlist',
         ].includes(path)
       ) {
         pulse = setInterval(() => {
@@ -432,14 +452,22 @@ server.on('error', async (error: NodeJS.ErrnoException) => {
     process.stdin.once('data', () => process.stdin.pause())
   }
 })
+let shuttingDown = false
+function shutdown() {
+  if (shuttingDown) return
+  shuttingDown = true
+  server.close()
+  server.closeAllConnections()
+  setTimeout(() => process.exit(0), 1500).unref()
+  void openList.shutdown().finally(() => process.exit(0))
+}
 if (desktop || (packaged && process.argv.includes('--supervised'))) {
   // Closing the parent process also closes its private pipe, even after a crash.
-  process.stdin.once('end', () => {
-    server.close()
-    server.closeAllConnections()
-    setTimeout(() => process.exit(0), 600).unref()
-  })
+  process.stdin.once('end', shutdown)
   process.stdin.resume()
+} else {
+  process.once('SIGINT', shutdown)
+  process.once('SIGTERM', shutdown)
 }
 server.listen(port, host, () => {
   if (desktop) console.log('READY')

@@ -65,7 +65,11 @@ for (const name of [
   'scripts/review_cut.py',
   'tests/review_cut_test.py',
   'docs/music-video-review.md',
-  ...(existsSync(join(root, notes)) ? [notes] : []),
+  ...new Set([
+    'docs/releases/v0.5.32.md',
+    'docs/releases/v0.5.33.md',
+    ...(existsSync(join(root, notes)) ? [notes] : []),
+  ]),
   'docs/qwen-tts.md',
   'docs/kokoro.md',
   'docs/musetalk.md',

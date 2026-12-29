@@ -6,6 +6,7 @@ import { makeProject, presets, ratios } from './project.ts'
 import { parseImportedShots, parseResult } from './skills.ts'
 import { voices, offscreen, type SubtitleEdit } from './sound.ts'
 import type { Project } from './types.ts'
+import type { ArchiveProject } from './store.ts'
 
 // MUXUCUT1 stores one local Wan edit. Each binary part follows the previous
 // part, with no paths, URLs or compression. IDs and agent settings stay local.
@@ -46,7 +47,39 @@ function captions(input: unknown, seconds: number): SubtitleEdit | undefined {
   return { text: cues.map((c) => c.text).join('\n'), start: cues[0].start, end, cues }
 }
 
-export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'agentOptions'>) {
+type CutDefaults = Pick<Project, 'agents' | 'agentOptions'>
+export async function readCut(file: Blob, defaults: CutDefaults) {
+  return decodeCut(file, defaults)
+}
+
+// Keep PNGs as their original binary parts for the archive. Never write an intermediate
+// project into the user's workspace or inflate images into stored data URLs.
+export async function readCutForArchive(
+  file: Blob,
+  defaults: CutDefaults,
+  signal: AbortSignal,
+): Promise<ArchiveProject> {
+  const bucket = { assets: new Map<string, Blob>(), frames: new Map<string, Blob>(), signal }
+  const project = await decodeCut(file, defaults, bucket)
+  signal.throwIfAborted()
+  return {
+    ...project,
+    videoDefaultsVersion: 2,
+    versions: [],
+    messages: [],
+    assets: project.assets.map((a) => ({ ...a, image: bucket.assets.get(a.id) })),
+    episodes: project.episodes.map((e) => ({
+      ...e,
+      shots: e.shots.map((s) => ({ ...s, firstFrame: bucket.frames.get(s.id) })),
+    })),
+  }
+}
+async function decodeCut(
+  file: Blob,
+  defaults: CutDefaults,
+  bucket?: { assets: Map<string, Blob>; frames: Map<string, Blob>; signal: AbortSignal },
+) {
+  bucket?.signal.throwIfAborted()
   if (file.size > 768 * mb) throw Error('成片工程超过 768 MB，请按集拆分后再导入。')
   const header = await file.slice(0, 12).arrayBuffer()
   const decoder = new TextDecoder()
@@ -60,12 +93,20 @@ export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'ag
     throw Error(invalid)
   }
 
-  async function part(length: unknown, type: 'audio/wav' | 'video/mp4' | 'image/png') {
+  async function part(length: unknown, type: 'audio/wav' | 'video/mp4' | 'image/png', expected?: unknown) {
+    bucket?.signal.throwIfAborted()
     const count = size(length, (type === 'image/png' ? 12 : 128) * mb)
     check(count >= 12 && cursor + count <= file.size)
     // Copy from the chosen file so moving it afterwards won't break the project.
     const data = await file.slice(cursor, cursor + count).arrayBuffer()
     cursor += count
+    if (bucket && expected !== undefined) {
+      const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (n) =>
+        n.toString(16).padStart(2, '0'),
+      ).join('')
+      if (typeof expected !== 'string' || sha !== expected.toLowerCase())
+        throw Error('定稿工程内的素材与原始清单不符，已中止归档。')
+    }
     const tag = (offset: number) => decoder.decode(data.slice(offset, offset + 4))
     if (type === 'video/mp4') check(tag(4) === 'ftyp')
     if (type === 'audio/wav') check(tag(0) === 'RIFF' && tag(8) === 'WAVE')
@@ -74,10 +115,14 @@ export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'ag
     return new Blob([data], { type })
   }
   let images = 0
-  async function png(length: unknown) {
-    const image = await part(length, 'image/png')
+  async function png(length: unknown, expected: unknown, id: string, to?: Map<string, Blob>) {
+    const image = await part(length, 'image/png', expected)
     images += image.size
     check(images <= 96 * mb)
+    if (to) {
+      to.set(id, image)
+      return undefined
+    }
     const bytes = new Uint8Array(await image.arrayBuffer())
     let data = ''
     for (let i = 0; i < bytes.length; i += 24576)
@@ -116,7 +161,7 @@ export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'ag
     Object.assign(project, parseResult(project, 'analyze', 0, JSON.stringify({ assets })))
     for (const [i, asset] of project.assets.entries()) {
       const length = row(assets[i]).image
-      if (length !== undefined) asset.image = await png(length)
+      if (length !== undefined) asset.image = await png(length, row(assets[i]).hash, asset.id, bucket?.assets)
     }
   }
   const ep = project.episodes[0]
@@ -141,8 +186,8 @@ export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'ag
       sources.every((n) => Number.isSafeInteger(n) && n > 0)
     )
       shot.sourceShots = sources
-    shot.firstFrame = await png(clip.frame)
-    shot.video = await part(clip.raw, 'video/mp4')
+    shot.firstFrame = await png(clip.frame, clip.frameHash, shot.id, bucket?.frames)
+    shot.video = await part(clip.raw, 'video/mp4', clip.rawHash)
     shot.videoSource = 'comfyui'
     shot.videoLightx2v = true
     shot.videoPrompt = str(clip.prompt)
@@ -155,7 +200,7 @@ export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'ag
       deflicker: true,
       interpolate: true,
       upscale: true,
-      video: await part(clip.cut, 'video/mp4'),
+      video: await part(clip.cut, 'video/mp4', clip.cutHash),
     }
     if (clip.speech !== undefined) {
       const voice = str(clip.voice)
@@ -170,11 +215,11 @@ export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'ag
         voice: bound ? 'cast:' + voiceKey(speaker) : voice,
         voiceVersion: voice,
         narration: offscreen(shot.dialogue),
-        audio: await part(clip.speech, 'audio/wav'),
+        audio: await part(clip.speech, 'audio/wav', clip.speechHash),
       })
     }
     const { fingerprint, labels } = planAmbience(ep, i)
-    shot.ambience = { fingerprint, labels, volume: 1, audio: await part(clip.fx, 'audio/wav') }
+    shot.ambience = { fingerprint, labels, volume: 1, audio: await part(clip.fx, 'audio/wav', clip.fxHash) }
     const edit = captions(clip.cues, seconds)
     if (edit) ep.subtitles.shots[shot.id] = edit
   }
@@ -183,7 +228,7 @@ export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'ag
   )
   if (meta.music !== undefined)
     ep.music = {
-      audio: await part(meta.music, 'audio/wav'),
+      audio: await part(meta.music, 'audio/wav', meta.musicHash),
       volume: 1,
       prompt: str(meta.musicPrompt),
     }

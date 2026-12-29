@@ -40,6 +40,7 @@ type Stored = Omit<Project, 'assets' | 'episodes'> & {
   revision?: string
   workflowLedger?: WorkflowLedger
 }
+export type ArchiveProject = Omit<Stored, 'revision' | 'workflowLedger'>
 const ledgers = new Map<string, WorkflowLedger>()
 export const workflowLedgerFor = (id: string) => ledgers.get(id)
 // Retain the last committed references only while a job may need to resume.
@@ -113,24 +114,10 @@ export async function loadLocal(): Promise<[Project[], Style[]]> {
     transaction('styles', 'readonly', (s) => s.getAll()),
   ])
   const loaded = await Promise.all(
-    projects.map(async ({ revision, assets, episodes, videoDefaultsVersion, workflowLedger, ...project }) => {
+    projects.map(async ({ revision, workflowLedger, ...project }) => {
       if (workflowLedger) ledgers.set(project.id, workflowLedger)
       seen.set(project.id, revision || 'legacy')
-      const restored = await Promise.all(
-        assets.map(async (a) => {
-          const { image, ...rest } = a
-          if (!(image instanceof Blob)) return { ...rest, image }
-          const asset = { ...rest, image: await readDataURL(image) }
-          images.set(asset, image)
-          return asset
-        }),
-      )
-      return {
-        ...project,
-        mediaAgents: restoredMediaAgents(project, videoDefaultsVersion),
-        assets: restored,
-        episodes: await mapShots(episodes, restoreShot),
-      }
+      return hydrate(project)
     }),
   )
   await markLegacyPreviews(loaded.filter((_, i) => !projects[i].videoDefaultsVersion))
@@ -138,16 +125,79 @@ export async function loadLocal(): Promise<[Project[], Style[]]> {
   return [loaded, styles]
 }
 
+async function hydrate({
+  assets,
+  episodes,
+  videoDefaultsVersion,
+  ...project
+}: ArchiveProject): Promise<Project> {
+  const restored = await Promise.all(
+    assets.map(async (a) => {
+      const { image, ...rest } = a
+      if (!(image instanceof Blob)) return { ...rest, image }
+      const asset = { ...rest, image: await readDataURL(image) }
+      images.set(asset, image)
+      return asset
+    }),
+  )
+  return {
+    ...project,
+    mediaAgents: restoredMediaAgents(project, videoDefaultsVersion),
+    assets: restored,
+    episodes: await mapShots(episodes, restoreShot),
+  }
+}
+
+// Start with immutable IndexedDB blobs, not the editor's expanded data URLs.
+// A restored copy never inherits an Agent's access scope, pending jobs or external links.
+export async function archiveSnapshot(id: string) {
+  const current: Stored | undefined = await transaction('projects', 'readonly', (s) => s.get(id))
+  if (!current || (current.revision || 'legacy') !== seen.get(id))
+    throw new Conflict('项目已在其他窗口更改，请刷新后归档。')
+  const { revision, workflowLedger, ...project } = current
+  return {
+    project,
+    revision: revision || 'legacy',
+    hasPending:
+      !!current.scriptReview ||
+      !!workflowLedger?.jobs.some((j) => j.state !== 'completed') ||
+      current.episodes.some((e) => e.shots.some((s) => s.pendingRun)),
+  }
+}
+
+export async function restoreArchive(input: ArchiveProject, signal: AbortSignal) {
+  const { sourceProjectId, cutId, scriptReview, ...rest } = input
+  const record = {
+    ...rest,
+    id: crypto.randomUUID(),
+    updated: Date.now(),
+    title: input.title + '（归档恢复）',
+  }
+  const loaded = await hydrate(record)
+  if (!record.videoDefaultsVersion) await markLegacyPreviews([loaded])
+  signal.throwIfAborted()
+  await write(record.id, { ...record, revision: crypto.randomUUID() })
+  return loaded
+}
+
+export async function releaseArchivedProject(id: string, revision: string) {
+  if (seen.get(id) !== revision) throw new Conflict('归档后项目已有修改，请重新归档。')
+  await write(id, undefined, revision)
+}
+
 export class Conflict extends Error {}
 // Check and replace in one transaction. A stale tab cannot overwrite another tab's render.
-async function write(id: string, project?: Stored) {
+async function write(id: string, project?: Stored, expected?: string) {
   const tx = (await db).transaction('projects', 'readwrite')
   const store = tx.objectStore('projects')
   const previous = store.get(id)
   return new Promise<void>((resolve, reject) => {
     previous.onsuccess = () => {
       const old = previous.result as Stored | undefined
-      if (seen.get(id) !== (old ? old.revision || 'legacy' : undefined)) {
+      if (
+        (expected !== undefined && expected !== seen.get(id)) ||
+        seen.get(id) !== (old ? old.revision || 'legacy' : undefined)
+      ) {
         reject(new Conflict('其他窗口已更改或删除此项目。请将当前内容另存为副本。'))
         tx.abort()
         return

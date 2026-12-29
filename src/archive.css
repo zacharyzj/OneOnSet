@@ -1,0 +1,351 @@
+.archive-panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  font-size: 13px;
+}
+.archive-panel :where(.row, .wrap) {
+  gap: 9px;
+}
+.archive-panel .btn,
+.archive-panel .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.archive-panel :where(.archive-backup, .archive-history, .archive-connect) {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.archive-targets,
+.archive-method {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.archive-targets {
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 4px;
+}
+.archive-targets button,
+.archive-method button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--muted);
+  padding: 10px 14px;
+  border-radius: 9px;
+  font-weight: 500;
+}
+.archive-targets button {
+  flex: 1;
+  white-space: nowrap;
+}
+.archive-panel button:hover:not(:disabled, :is(.btn, .primary)) {
+  color: var(--text);
+}
+.archive-targets button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: 0 1px 4px #0003;
+}
+.archive-method {
+  border-bottom: 1px solid var(--line);
+}
+.archive-method button {
+  border-radius: 0;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  padding: 8px 10px 12px;
+}
+.archive-method button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.archive-symbol {
+  display: grid;
+  place-items: center;
+  width: 53px;
+  height: 53px;
+  color: var(--accent);
+  background: var(--lime-bg);
+  border-radius: 16px;
+  border: 1px solid #d5fb7220;
+}
+.archive-folder,
+.archive-qr,
+.archive-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 16px 4px;
+}
+.archive-panel h3 {
+  font-size: 17px;
+  line-height: 1.5;
+}
+.archive-qr img {
+  padding: 8px;
+  background: white;
+  border-radius: 12px;
+}
+.archive-qr b {
+  font-size: 15px;
+}
+.archive-folder p,
+.archive-done p {
+  max-width: 470px;
+  color: #c4c5c9;
+  overflow-wrap: anywhere;
+}
+.archive-folder .primary {
+  margin-top: 4px;
+}
+.archive-connect footer {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+  line-height: 1.6;
+  font-size: 12px;
+}
+.archive-login fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.archive-login p,
+.archive-full {
+  grid-column: 1/-1;
+}
+.archive-login p {
+  color: #c4c5c9;
+}
+.archive-panel label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  color: #dedee2;
+}
+.archive-panel select,
+.archive-panel input {
+  max-width: 100%;
+  width: 100%;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.archive-panel input::placeholder {
+  color: #7c7d88;
+}
+.archive-login small svg {
+  margin-right: 6px;
+}
+.archive-path {
+  background: var(--lime-bg);
+  color: var(--accent);
+  padding: 12px 15px;
+  border-radius: 11px;
+  min-width: 0;
+}
+.archive-path span {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.archive-path button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--text);
+  font-size: 12px;
+}
+.archive-tabs button span {
+  padding: 1px 6px;
+  color: var(--muted);
+  background: var(--raised);
+  border-radius: 5px;
+  font-size: 12px;
+}
+.archive-facts {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: -8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.archive-facts span + span {
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+.archive-extra,
+.archive-history article {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.archive-extra {
+  border: 1px dashed #484950;
+  border-radius: 12px;
+  padding: 15px;
+}
+.archive-extra > div:first-child {
+  flex: 1;
+  min-width: 200px;
+  display: grid;
+  gap: 5px;
+}
+.archive-go {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.archive-history article {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.archive-history article:last-of-type {
+  border: 0;
+}
+.archive-history .archive-info {
+  flex: 1;
+  min-width: min(235px, 100%);
+  overflow-wrap: anywhere;
+}
+.archive-info b {
+  font-size: 14px;
+}
+.archive-info small {
+  display: block;
+  margin-top: 4px;
+}
+.archive-info p {
+  color: #c4c5c9;
+  line-height: 1.6;
+  margin-top: 4px;
+}
+.archive-filelist {
+  max-height: 38vh;
+  overflow: auto;
+  padding: 4px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.archive-filelist summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+.archive-filelist .row {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.archive-filelist span {
+  flex: 1;
+}
+.archive-pagination {
+  justify-content: center;
+}
+.archive-empty {
+  display: flex;
+  gap: 12px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  padding: 35px;
+}
+.archive-progress,
+.archive-warning {
+  padding: 14px;
+  text-align: left;
+  background: var(--bg);
+  border-radius: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.archive-progress {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 0 0 3px var(--panel);
+}
+.archive-progress progress {
+  margin-top: 10px;
+  display: block;
+  width: 100%;
+  height: 6px;
+}
+.archive-progress b {
+  font-weight: 500;
+}
+.archive-warning {
+  max-width: 540px;
+  display: grid;
+  gap: 12px;
+}
+.archive-warning b {
+  color: #ffad88;
+}
+.archive-alert,
+.archive-status {
+  border-radius: 9px;
+  font-size: 13px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+  padding: 10px 14px;
+}
+.archive-alert {
+  color: #ffb39b;
+  background: #ff896615;
+}
+.archive-status {
+  color: var(--accent);
+  background: var(--lime-bg);
+}
+@media (max-width: 660px) {
+  .archive-targets button {
+    padding: 10px 4px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .archive-targets button svg {
+    display: none;
+  }
+  .archive-login fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .archive-panel .row {
+    flex-wrap: wrap;
+  }
+  .archive-method button {
+    padding-left: 4px;
+    padding-right: 4px;
+    font-size: 12px;
+  }
+  .archive-panel .archive-path {
+    flex-wrap: nowrap;
+  }
+  .archive-go .primary {
+    width: 100%;
+  }
+}

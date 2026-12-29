@@ -73,12 +73,29 @@ internal static class Acceptance
         await web.ExecuteScriptAsync("document.querySelector('.toast').click()");
     }
 
+    private static async Task VerifyArchive(CoreWebView2 web)
+    {
+        await Check(web, "document.querySelector('button[aria-label=云归档]:not(:disabled)')");
+        await web.ExecuteScriptAsync("document.querySelector('button[aria-label=云归档]').click()");
+        await Check(web, "document.querySelector('dialog .ol-service')");
+        await web.ExecuteScriptAsync("document.querySelector('dialog .archive-method button:nth-child(2)').click()");
+        await Check(web, "document.querySelector('dialog .archive-folder button.primary') && typeof window.showDirectoryPicker === 'function'");
+        await web.ExecuteScriptAsync("document.querySelector('dialog .archive-method button:last-child').click()");
+        await Check(web, "document.querySelector('dialog .archive-login input[name=clientSecret]')?.type === 'password'");
+        await web.ExecuteScriptAsync("document.querySelector('dialog .archive-targets button:nth-child(2)').click()");
+        await Check(web, "document.querySelector('dialog .archive-login input[name=password]')?.type === 'password' && document.querySelector('dialog .dav-choose')");
+        await web.ExecuteScriptAsync("document.querySelector('dialog button[aria-label=关闭]').click()");
+        await Check(web, "!document.querySelector('dialog')");
+        Program.Trace("PASS archive folder + OAuth controls + OpenList + WebDAV");
+    }
+
     internal static async Task Verify(CoreWebView2 web)
     {
         string step = Environment.GetEnvironmentVariable("MUXU_DESKTOP_TEST_STEP");
         if (step == "components")
         {
             await Check(web, "document.querySelector('.studio h1')");
+            await VerifyArchive(web);
             await web.ExecuteScriptAsync(@"(async()=>{
               const read=async path=>(await (await fetch('/api/'+path,{method:'POST',
                 headers:{'Content-Type':'application/json'},body:'{}'})).json()).value;

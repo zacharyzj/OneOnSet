@@ -1,4 +1,4 @@
-import type { Asset, Project, Shot } from './types.ts'
+import type { Asset, Shot } from './types.ts'
 
 const past = /回忆|闪回|童年|幼年|儿时|往昔|旧日|年幼/
 function flashbackCue(text: string) {
@@ -7,18 +7,20 @@ function flashbackCue(text: string) {
   if (past.test(text)) return true
 }
 
-export function assetsForShot(
-  p: Project,
+// The editor has data URLs while the archive works directly on stored image blobs.
+type ImageAsset = Omit<Asset, 'image'> & { image?: string | Blob }
+export function assetsForShot<A extends ImageAsset>(
+  p: { assets: A[]; episodes: { shots: { id: string }[] }[] },
   shot: Shot,
   episode = p.episodes.findIndex((e) => e.shots.some((s) => s.id === shot.id)),
   instruction = '',
-): Asset[] {
+): A[] {
   const description = shot.videoPrompt?.trim() || shot.description
   const scene = shot.scene.trim()
   const cast = new Map(shot.characters.map((name, i) => [name.trim(), i]))
   const visual = shot.videoPrompt?.trim() || [description, shot.camera].join(' ')
   const flashback = flashbackCue(instruction) ?? flashbackCue(visual) ?? flashbackCue(scene)
-  const selected = new Map<string, { asset: Asset; score: number }>()
+  const selected = new Map<string, { asset: A; score: number }>()
   for (const a of p.assets) {
     const name = a.name.trim()
     if (!name) continue
@@ -59,7 +61,7 @@ export function assetsForShot(
   }
   // Keep prompts, previews and frame cache inputs in the same order regardless
   // of how a project's asset library is sorted.
-  const order = (a: Asset) =>
+  const order = (a: A) =>
     a.kind === 'character'
       ? cast.get(a.name.trim())!
       : a.kind === 'scene'

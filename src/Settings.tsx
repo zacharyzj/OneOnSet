@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { OpenListSettings } from './OpenListControl.tsx'
 import { CheckCircle2, ChevronDown, CircleDashed, KeyRound, LogIn, RefreshCw } from 'lucide-react'
 import { api, type ApiSection, type Connections, loginPending, message } from './api.ts'
 import { Modal } from './ui.tsx'
@@ -343,6 +344,7 @@ export function Settings({ connections, refresh, close, section }: Props) {
             </label>
             <small>仅对单次文本请求生效。逐集审阅时，每集独立计时。</small>
           </section>
+          <OpenListSettings />
           <section className="local-media-service" aria-label="本机 ComfyUI">
             <strong>ComfyUI 本机</strong>
             <div className="local-models">

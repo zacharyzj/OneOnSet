@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readCut } from '../src/cutImport.ts'
+import { inspectFinalCut } from '../src/finalCutInfo.ts'
+import { archiveCutSnapshot, currentCutSnapshot } from '../src/finalCutArchive.ts'
+import { archiveMediaSize, sha256 } from '../src/archiveFormat.ts'
 import { inspectTimeline } from '../src/automationTimeline.ts'
 import { activeAmbience } from '../src/shotAmbience.ts'
 import { startAt, playable } from '../src/sound.ts'
@@ -164,4 +167,122 @@ test('独立工程只把来源标识用于关联，并拒绝声明完整却漏�
     () => readCut(cut({}, { completeAssets: true, assets: [{ name: '小鹿' }] }), defaults),
     /资产图片不完整/,
   )
+})
+
+test('定稿只从匹配的工程取媒体，素材预览与写入体积一致，不带入原项目内容', async () => {
+  const sourceId = crypto.randomUUID()
+  const file = cut(
+    { rawHash: await sha256(new Blob([mp4])), sourceShots: [2, 3] },
+    { sourceId, title: '奔跑 V7.5', subtitles: { enabled: false } },
+  )
+  const info = await inspectFinalCut(file, sourceId)
+  assert.equal(info.shots, 2)
+  assert.equal(info.assets, 0)
+  assert.equal(info.seconds, 3.25)
+  assert.equal(info.inventory.music, 12)
+  assert.deepEqual(info.inventory.clips[0], {
+    name: '雪道',
+    sources: '2、3',
+    seconds: 1.625,
+    raw: 12,
+    cut: 12,
+    frame: 12,
+    sound: 24,
+  })
+  assert.deepEqual([info.images, info.videos, info.audio, info.bytes], [24, 48, 60, 132])
+  const s = new AbortController().signal
+  const snap = await archiveCutSnapshot(file, info, defaults.agents, s)
+  assert.equal(archiveMediaSize(snap), info.bytes)
+  assert.equal(snap.sourceProjectId, sourceId)
+  assert.equal(snap.title, '奔跑 V7.5 · 成片')
+  assert.deepEqual(snap.messages, [])
+  assert.deepEqual(snap.versions, [])
+  const ep = snap.episodes[0]
+  assert.equal(ep.subtitles?.enabled, false)
+  assert.equal(ep.music?.audio.size, 12)
+  assert.equal(ep.shots.length, 2)
+  assert.deepEqual(ep.shots[0].sourceShots, [2, 3])
+  assert.ok(ep.shots[0].firstFrame instanceof Blob)
+  assert.equal(await ep.shots[0].processed?.video.text(), mp4)
+  assert.equal(await ep.shots[0].video?.text(), mp4)
+  assert.equal(await ep.shots[0].ambience?.audio.text(), wav)
+})
+
+test('定稿中止或来源、长度、内容哈希变化均在写入前拦截', async () => {
+  const sourceId = crypto.randomUUID()
+  const file = cut({}, { sourceId })
+  const s = AbortSignal.timeout(60000)
+  const info = await inspectFinalCut(file, sourceId)
+  await assert.rejects(inspectFinalCut(file, crypto.randomUUID()), /不属于/)
+  await assert.rejects(inspectFinalCut(file.slice(0, -1), sourceId), /完整/)
+  await assert.rejects(inspectFinalCut(new Blob([file, 'x']), sourceId), /完整/)
+  await assert.rejects(archiveCutSnapshot(file, info, defaults.agents, AbortSignal.abort()), {
+    name: 'AbortError',
+  })
+  await assert.rejects(
+    archiveCutSnapshot(cut({}, { sourceId, title: '不同' }), info, defaults.agents, s),
+    /变化/,
+  )
+  for (const broken of [
+    cut({ rawHash: '0'.repeat(64) }, { sourceId }),
+    cut({}, { sourceId, musicHash: 'abc' }),
+  ]) {
+    const preview = await inspectFinalCut(broken, sourceId)
+    await assert.rejects(archiveCutSnapshot(broken, preview, defaults.agents, s), /原始清单/)
+  }
+})
+
+test('工作区剪辑遵循导出选片，只保留在用资产和配音，不改原记录', async () => {
+  const sourceId = crypto.randomUUID()
+  const file = cut({}, { sourceId })
+  const p = await archiveCutSnapshot(
+    file,
+    await inspectFinalCut(file, sourceId),
+    defaults.agents,
+    AbortSignal.timeout(60000),
+  )
+  delete p.cutId
+  p.memory = '稿件讨论'
+  p.messages = [{ role: 'user', text: '调整镜头' }]
+  p.references = [{ type: 'text', name: '原始需求', data: 'test' }]
+  p.versions = [
+    { title: '初稿', episodes: p.episodes.map((e) => ({ ...e, shots: [] })), time: 123, label: '旧镜' },
+  ]
+  const asset = {
+    kind: 'character',
+    variant: '',
+    description: '',
+    episodes: [1],
+    image: new Blob([png], { type: 'image/png' }),
+  } as const
+  p.assets = ['小鹿', '小猫'].map((name) => ({ ...asset, episodes: [1], id: name, name }))
+  p.characterVoices = {
+    小鹿: { kind: 'preset', voice: 'Ryan' },
+    小猫: { kind: 'reference', text: '旧稿', authorized: true, id: 'unused', audio: new Blob(['unused']) },
+  }
+  const a = p.episodes[0].shots[0]
+  const oldVideo = a.video
+  a.lastApproved = { takeState: 'approved', video: a.video, processed: a.processed }
+  a.takeState = 'rejected'
+  a.video = new Blob(['reject'])
+  a.processed = undefined
+  a.alternative = { video: new Blob(['other']) }
+  a.takeHistory = [{ id: 'test', created: 42, seed: 1, state: 'rejected', model: 'demo' }]
+  const out = currentCutSnapshot(p)
+  const shot = out.episodes[0].shots[0]
+  assert.equal(shot.video, oldVideo)
+  assert.equal(shot.processed, a.lastApproved.processed)
+  assert.deepEqual(
+    out.assets.map((x) => x.name),
+    ['小鹿'],
+  )
+  assert.deepEqual(Object.keys(out.characterVoices ?? {}), ['小鹿'])
+  assert.deepEqual([out.versions, out.messages, out.references, out.memory], [[], [], [], ''])
+  assert.ok(!shot.lastApproved && !shot.alternative && !shot.takeHistory)
+  assert.ok(a.lastApproved && a.alternative && a.takeHistory && p.messages.length && p.assets.length === 2)
+  delete a.lastApproved
+  assert.throws(() => currentCutSnapshot(p), /审核/)
+  delete a.takeState
+  delete a.video
+  assert.throws(() => currentCutSnapshot(p), /没有可用视频/)
 })

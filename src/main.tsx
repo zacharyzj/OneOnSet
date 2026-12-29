@@ -4,6 +4,7 @@ import {
   Blocks,
   ChevronRight,
   Clapperboard,
+  CloudUpload,
   FileText,
   FolderOpen,
   FileVideo,
@@ -28,9 +29,18 @@ import { loadAgentDefaults, loadModelDefaults } from './agentSettings.ts'
 import { presets } from './project.ts'
 import { readCut } from './cutImport.ts'
 import type { ApiSection, Connections } from './api.ts'
-import { Conflict, loadLocal, removeProject, removeStyle, saveProject, saveStyle } from './store.ts'
+import {
+  Conflict,
+  loadLocal,
+  releaseArchivedProject,
+  removeProject,
+  removeStyle,
+  saveProject,
+  saveStyle,
+} from './store.ts'
 import type { Project, Style } from './types.ts'
 import { Modal } from './ui.tsx'
+import { CloudArchive } from './CloudArchive.tsx'
 import { useAutomation } from './Automation.tsx'
 import { background } from './background.ts'
 import { TaskCenter, type VisitTask } from './TaskCenter.tsx'
@@ -65,6 +75,8 @@ function App() {
   const connectionRevision = useRef(0)
   const [settings, setSettings] = useState<false | 'normal' | ApiSection>(false)
   const [deleting, setDeleting] = useState<Project>()
+  const [archiveId, setArchiveId] = useState<string>()
+  const [archiving, setArchiving] = useState(false)
   const [ready, setReady] = useState(false)
   const [collapsed, collapse] = useState(false)
   const [query, setQuery] = useState('')
@@ -171,7 +183,8 @@ function App() {
   useEffect(() => {
     // A native window close does not dispatch the browser's beforeunload event.
     document.documentElement.dataset.busy = String(
-      !!automation.running ||
+      archiving ||
+        !!automation.running ||
         active > 0 ||
         hasDeskDrafts ||
         saving.current.size > 0 ||
@@ -179,6 +192,7 @@ function App() {
     )
     const warn = (e: BeforeUnloadEvent) => {
       if (
+        archiving ||
         automation.running ||
         background.active ||
         draftPanes.current.size ||
@@ -191,7 +205,7 @@ function App() {
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [active, saves, automation.running, hasDeskDrafts])
+  }, [active, saves, automation.running, hasDeskDrafts, archiving])
 
   // Coalesce editor input during an in-flight IndexedDB transaction.
   async function persist(p: Project) {
@@ -281,6 +295,11 @@ function App() {
       notify('无法另存副本，请检查可用空间并导出重要内容。')
     }
   }
+  function forgetProject(id: string) {
+    for (const entry of background.records) if (entry.projectId === id) background.clear(entry.id)
+    detach(id)
+    setProjects((ps) => ps.filter((item) => item.id !== id))
+  }
   async function remove(p: Project) {
     if (
       automation.locked(p.id) ||
@@ -293,9 +312,7 @@ function App() {
     }
     try {
       await removeProject(p.id)
-      for (const entry of background.records) if (entry.projectId === p.id) background.clear(entry.id)
-      detach(p.id)
-      setProjects((ps) => ps.filter((item) => item.id !== p.id))
+      forgetProject(p.id)
       setDeleting(undefined)
     } catch (e) {
       setDeleting(undefined)
@@ -361,6 +378,16 @@ function App() {
               <span>{label}</span>
             </button>
           ))}
+          <button
+            className="side-item"
+            title="云归档"
+            aria-label="云归档"
+            disabled={!ready}
+            onClick={() => setArchiveId('')}
+          >
+            <CloudUpload />
+            <span>云归档</span>
+          </button>
           <div className="recents">
             <h4>最近打开</h4>
             {sorted.slice(0, 7).map((p) => (
@@ -474,6 +501,16 @@ function App() {
             <span>任务中心</span>
             {taskCount > 0 && <b>{taskCount}</b>}
           </button>
+          {inCanvas && (
+            <button
+              className="icon-btn"
+              title="云归档"
+              aria-label="云归档"
+              onClick={() => setArchiveId(page)}
+            >
+              <CloudUpload size={17} />
+            </button>
+          )}
           {automation.button}
           <button className="model-status" onClick={() => configure()} title="查看模型接入情况">
             <span className={connections ? 'dot' : 'dot wait'} />
@@ -583,6 +620,35 @@ function App() {
           )}
         </div>
       </div>
+      {ready && (
+        <CloudArchive
+          projects={sorted}
+          initialId={archiveId}
+          close={() => setArchiveId(undefined)}
+          working={setArchiving}
+          blocked={(id) =>
+            !!(
+              automation.locked(id) ||
+              background.current(id) ||
+              saving.current.has(id) ||
+              saves[id] === '未保存' ||
+              initial === id ||
+              draftPanes.current.get(id)?.size ||
+              !projects.some((p) => p.id === id)
+            )
+          }
+          restored={(p) => {
+            setProjects((ps) => [p, ...ps])
+            setArchiveId(undefined)
+            open(p.id)
+            notify('已恢复为独立副本，原项目保持不变。')
+          }}
+          release={async (id, revision) => {
+            await releaseArchivedProject(id, revision)
+            forgetProject(id)
+          }}
+        />
+      )}
       {tasks && (
         <TaskCenter
           projects={sorted}
