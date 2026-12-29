@@ -48,7 +48,7 @@ const desktopMessages = (window as Window & { chrome?: { webview?: DesktopMessag
 const menu = [
   ['projects', '创作', House],
   ['library', '资产与主题', Blocks],
-  ['studio', '短剧工作室', Clapperboard],
+  ['studio', '一人片场', Clapperboard],
 ] as const
 function App() {
   const [projects, setProjects] = useState<Project[]>([])
@@ -328,9 +328,9 @@ function App() {
     <div className={'shell ' + (compact ? 'compact ' : '') + (inCanvas ? 'working' : '')}>
       <aside className="sidebar">
         <div className="brand">
-          <button onClick={() => setPage('studio')} title="幕序">
+          <button onClick={() => setPage('studio')} title="OneOnSet">
             <img src="/mark.svg" alt="" />
-            <b>幕序</b>
+            <b>OneOnSet</b>
           </button>
           <button className="icon-btn" aria-label="折叠侧栏" onClick={() => collapse(true)}>
             <PanelLeft />
@@ -541,7 +541,7 @@ function App() {
                   {!sorted.length && (
                     <div className="project-empty">
                       <Clapperboard />
-                      在短剧工作室里创作或导入第一份剧本。
+                      在「一人片场」里创作或导入第一份剧本。
                     </div>
                   )}
                 </main>

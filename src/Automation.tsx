@@ -443,7 +443,7 @@ function AutomationPanel({
         <h3>
           制作队列 <small>{jobs.length} 项</small>
         </h3>
-        <p>保持幕序运行。暂停会等当前步骤保存。重启后需手动继续，导出时请保持窗口可见。</p>
+        <p>保持 OneOnSet 运行。暂停会等当前步骤保存。重启后需手动继续，导出时请保持窗口可见。</p>
         {!jobs.length && (
           <div className="automation-empty">还没有任务。连接后可从 Agent 提交单镜或整集制作。</div>
         )}

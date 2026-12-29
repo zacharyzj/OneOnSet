@@ -397,9 +397,10 @@ const open =
   process.argv.includes('--open') &&
   !process.argv.includes('--no-open') &&
   process.platform === 'win32'
-if (packaged) process.title = '幕序 · 短剧工作室'
+const studioTitle = 'OneOnSet · 一人片场'
+if (packaged) process.title = studioTitle
 function showStudio() {
-  console.log('幕序 · 短剧工作室  ' + origin)
+  console.log(studioTitle + '  ' + origin)
   if (open)
     spawn(
       resolve(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rundll32.exe'),
@@ -417,7 +418,12 @@ server.on('error', async (error: NodeJS.ErrnoException) => {
     const index = await fetch(origin, { signal: AbortSignal.timeout(5000), redirect: 'error' })
       .then((r) => r.text())
       .catch(() => '')
-    if (index.includes('<title>幕序 · 短剧工作室</title>')) return showStudio()
+    // A server started before the rename may still be running on the workspace port.
+    if (
+      index.includes('<title>' + studioTitle + '</title>') ||
+      index.includes('<title>幕序 · 短剧工作室</title>')
+    )
+      return showStudio()
   }
   console.error('本地服务无法启动，请检查端口 ' + port + ' 是否已被占用。', error.code)
   process.exitCode = 1

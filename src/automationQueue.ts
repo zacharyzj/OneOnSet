@@ -40,7 +40,7 @@ type Host = {
   changed: () => void
 }
 export const disabledAccess: Access = { scope: '', write: false, external: false, overwrite: false }
-const closed = '请先在幕序「Agent 任务」开启本机 MCP。'
+const closed = '请先在 OneOnSet 的「Agent 任务」中开启本机 MCP。'
 const blocked = '工程未共享或已删除。'
 const stale = '工程已更改。请重新读取分镜和计划，使用新的 requestId。'
 const pause = new Error('暂停')
@@ -132,13 +132,15 @@ export class WorkflowQueue {
     return p
   }
   private requireWrite(overwrite = false) {
-    if (!this.access.write) throw Error('当前是只读模式，请在幕序允许提交制作任务。')
-    if (overwrite && !this.access.overwrite) throw Error('未授权替换已有成果，请先在幕序允许返工。')
+    if (!this.access.write) throw Error('当前是只读模式，请在 OneOnSet 中允许提交制作任务。')
+    if (overwrite && !this.access.overwrite) throw Error('未授权替换已有成果，请先在 OneOnSet 中允许返工。')
   }
   private check(p: Project, r: WorkflowRequest) {
     this.requireWrite(r.overwrite)
     if (!this.access.external && this.host.external(p, r))
-      throw Error(actionLabels[r.action] + '需要项目配置的联网模型。请在幕序允许外部调用，或更改项目设置。')
+      throw Error(
+        actionLabels[r.action] + '需要项目配置的联网模型。请在 OneOnSet 中允许外部调用，或更改项目设置。',
+      )
   }
   // Queue updates, shot media and the new checkpoint share one IndexedDB write.
   private async persist(j: WorkflowJob, next?: Project, key?: string) {

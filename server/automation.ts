@@ -14,7 +14,7 @@ const customDir = process.env.MUXU_AUTOMATION_DIR
 const defaultHome = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'MuxuStudio')
 const directory = resolve(customDir || join(studioHome || defaultHome, 'Automation'))
 const session = join(directory, 'session.json')
-const unavailable = '请打开支持 MCP 的幕序，在「Agent 任务」中开启本机 MCP 并选择共享范围。'
+const unavailable = '请打开支持 MCP 的 OneOnSet，在「Agent 任务」中开启本机 MCP 并选择共享范围。'
 const timeout = '工作室未及时响应。请先用原 requestId 查询或重试，避免重复提交。'
 
 // Only the stdio adapter reads the short-lived session. No host, path, session

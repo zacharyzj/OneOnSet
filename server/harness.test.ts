@@ -40,7 +40,7 @@ test('Harness 启动时只查本机状态，区分登录、未登录与不兼容
 })
 
 test('Harness 只从 stdin 读取文本，未登录、取消与异常退出不返回日志或中间结果', async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), '幕序 测试-'))
+  const cwd = await mkdtemp(join(tmpdir(), 'OneOnSet 测试-'))
   t.after(() => rm(cwd, { recursive: true, force: true, maxRetries: 3 }))
   const signal = AbortSignal.timeout(8000)
   const value = '请写《未来的秋天》\n--help & $HOME @demo'
@@ -72,7 +72,7 @@ test('Harness 只从 stdin 读取文本，未登录、取消与异常退出不�
 })
 
 test('Harness 每次生成使用独立账号模型和思考强度，重置为默认时不沿用上一轮设置', async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), '幕序 分工-'))
+  const cwd = await mkdtemp(join(tmpdir(), 'OneOnSet 分工-'))
   t.after(() => rm(cwd, { recursive: true, force: true, maxRetries: 3 }))
   const cmd = fake("console.log(JSON.stringify(row('agent-default-model').config))")
   for (const [model, effort] of [
@@ -103,7 +103,7 @@ test('Harness 每次生成使用独立账号模型和思考强度，重置为默
 })
 
 test('Harness 仅在账号路由和无工具保护就绪后允许启动文字任务', async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), '幕序 保护-'))
+  const cwd = await mkdtemp(join(tmpdir(), 'OneOnSet 保护-'))
   t.after(() => rm(cwd, { recursive: true, force: true, maxRetries: 3 }))
   await harnessArgs(cwd, false, 'deepseek-v4-pro', 'max')
   const rows = JSON.parse(await readFile(join(cwd, 'studio.yml'), 'utf8'))
@@ -147,7 +147,7 @@ test(
   'Windows 可直接发现 DeepSeek Harness 桌面自带的 dsh 和本地 agy，无需修改 PATH',
   { skip: process.platform !== 'win32' },
   async (t) => {
-    const local = await mkdtemp(join(tmpdir(), '幕序 应用-'))
+    const local = await mkdtemp(join(tmpdir(), 'OneOnSet 应用-'))
     const before = { LOCALAPPDATA: process.env.LOCALAPPDATA, PATH: process.env.PATH }
     t.after(async () => {
       for (const [k, v] of Object.entries(before)) {

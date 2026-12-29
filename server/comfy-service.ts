@@ -173,7 +173,8 @@ export function comfyEnvironment() {
 
 export function launchComfy(background: boolean, port = 8188, sound = false) {
   if (!installed()) throw Error('请先安装本机图片或视频模型，桌面版需运行 npm run local:link 并重启。')
-  if (managed && managedPort !== port) throw Error('请等当前任务完成后重启幕序，让本机 ComfyUI 加载新节点。')
+  if (managed && managedPort !== port)
+    throw Error('请等当前任务完成后重启 OneOnSet，让本机 ComfyUI 加载新节点。')
   if (managed) return managed
   const log = background ? openSync(join(home, '..', 'comfy.log'), 'a') : undefined
   try {

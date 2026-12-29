@@ -368,7 +368,11 @@ async function startExportAudio(audio: AudioContext, signal: AbortSignal) {
   const gate = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
   await new Promise<void>((resolve, reject) => {
     const stop = () =>
-      reject(signal.aborted ? signal.reason : Error('无法启动导出音频。请在幕序窗口内点击一次，再继续任务。'))
+      reject(
+        signal.aborted
+          ? signal.reason
+          : Error('无法启动导出音频。请在 OneOnSet 窗口内点击一次，再继续任务。'),
+      )
     gate.addEventListener('abort', stop, { once: true })
     audio
       .resume()

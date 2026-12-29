@@ -41,8 +41,8 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 10px;
-  letter-spacing: 2.7px;
+  font-size: 13px;
+  letter-spacing: 1px;
 }
 .eyebrow span {
   display: inline-block;
@@ -513,7 +513,7 @@
     font-size: 13px;
   }
   .eyebrow {
-    font-size: 8px;
+    font-size: 11px;
   }
   .hero {
     height: 270px;

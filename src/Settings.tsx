@@ -452,7 +452,7 @@ export function Settings({ connections, refresh, close, section }: Props) {
               (missing5 || (missing14 && !comfy?.canStart14) || missingImages) &&
               !comfy?.canStart && (
                 <small>
-                  已安装时先启动本机服务，再点「刷新状态」。首次安装可在幕序组件或源码目录按需选择。
+                  已安装时先启动本机服务，再点「刷新状态」。首次安装可在 OneOnSet 组件或源码目录按需选择。
                   {missingImages && (
                     <>
                       图片模型运行 <code>npm run comfy:images</code>。
@@ -514,7 +514,11 @@ export function Settings({ connections, refresh, close, section }: Props) {
             偏好保存在本机。手动输入的密钥在退出服务后清除。云端生成会向所选服务发送创作资料，可能产生费用。ComfyUI
             在本机生成图片和视频。
             {connections?.desktop && (
-              <a href="/licenses.txt" download="幕序第三方软件声明.txt" style={{ color: 'var(--accent)' }}>
+              <a
+                href="/licenses.txt"
+                download="OneOnSet-第三方软件声明.txt"
+                style={{ color: 'var(--accent)' }}
+              >
                 下载第三方软件声明
               </a>
             )}

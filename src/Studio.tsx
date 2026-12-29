@@ -391,10 +391,10 @@ export function Studio({
         <header className="welcome">
           <div className="eyebrow">
             <span />
-            SHORT DRAMA STUDIO
+            OneOnSet
           </div>
-          <h1>短剧工作室</h1>
-          <p>从一个想法，到一部短剧。</p>
+          <h1>一人片场</h1>
+          <p>一个人，就是一个剧组。</p>
         </header>
         <section
           className={'composer ' + (drag ? 'drag' : '')}

@@ -1,16 +1,20 @@
-# 幕序 · 短剧工作室
+# OneOnSet · 一人片场
 
-在同一个本地工作区里写短剧、整理角色和场景、拆分镜头、预演和导出视频。项目可在顶部标签间切换。每个项目分别指定编剧、美术统筹和分镜导演使用的模型，独立保存对话、剧本历史和全局提示词。
+**One creator. A whole film crew.**　一个人，就是一个剧组。
 
-> [下载 Windows x64 v0.5.30](https://github.com/zacharyzj/jimeng/releases/download/v0.5.30/MuxuStudio-0.5.30-win-x64.exe) · [可选本机组件安装工具包](https://github.com/zacharyzj/jimeng/releases/download/v0.5.30/MuxuStudio-0.5.30-local-tools.zip) · [版本说明及 SHA-256 校验文件](https://github.com/zacharyzj/jimeng/releases/tag/v0.5.30)
+OneOnSet 是一款本地优先的 AI 影视工作室。你可以在同一个工作区里写剧本、设计角色和场景、拆分镜头、剪辑并导出短剧或音乐短片。审片时，按成片时间找到对应分镜，重做单个镜头并检查前后衔接。每个项目都能单独配置编剧、美术统筹和分镜导演使用的模型，独立保存对话、剧本历史和提示词。
 
-v0.5.30 支持在同一项目里同时打开多个分镜和形象设计窗口。制作期间可从「任务中心」管理各项任务。大项目按需加载资产卡片、镜头和视频，减少切换页签与连续预览时的等待。详见[新版使用说明](docs/releases/v0.5.30.md)和[大项目性能测试](docs/large-project-performance.md)。
+**[下载 OneOnSet v0.5.31 · Windows x64](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.31/OneOnSet-0.5.31-win-x64.exe)**　·　[本机组件安装工具包（可选）](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.31/OneOnSet-0.5.31-local-tools.zip)　·　[更新说明与 SHA-256 校验文件](https://github.com/zacharyzj/OneOnSet/releases/tag/v0.5.31)
+
+**旧版升级**　保存项目，退出旧版，在同一 Windows 账户下直接打开 OneOnSet。原来的项目、素材、设置和已登记的本机组件会继续使用。请保留 `%LOCALAPPDATA%\MuxuStudio` 及原组件目录，无需改名或迁移。已有客户端仍可使用 `muxu` 连接名和 `muxu-director` 技能。
+
+[v0.5.31 审片与局部返修](docs/releases/v0.5.31.md) · [多窗口制作](docs/releases/v0.5.30.md) · [大项目性能测试](docs/large-project-performance.md)
 
 ## Windows 桌面版
 
 从 v0.5.7 起，点击右上角「本地工作区」旁的「打开本地路径」，即可在 Windows 资源管理器中定位到当前工作区的 `IndexedDB` 目录。窄窗口下按钮只显示文件夹图标。剧本、分镜和素材由所有项目共用的数据库管理，没有按项目命名的独立文件夹。请勿直接修改数据库文件。
 
-先退出旧版窗口，再双击 `MuxuStudio-0.5.30-win-x64.exe` 打开工作室。重复双击会唤回已打开的窗口。关闭窗口会同时停止内置服务。正常启动不会打开浏览器或控制台。只有主动选择 CLI 登录时，第三方登录流程可能需要浏览器或终端。
+双击 `OneOnSet-0.5.31-win-x64.exe` 打开工作室。重复双击会唤回已打开的窗口。关闭窗口会同时停止内置服务。正常启动不会打开浏览器或控制台。只有主动选择 CLI 登录时，第三方登录流程可能需要浏览器或终端。
 
 ### 多窗口制作（v0.5.30）
 
@@ -36,7 +40,7 @@ v0.5.30 支持在同一项目里同时打开多个分镜和形象设计窗口。
 3. 先让 Agent 调用 `get_studio_status`、`list_projects` 和 `plan_episode` 核对服务与制片计划。若本机 ComfyUI / MiniMax H3 未启动或崩溃中断，Agent 可直接调用 `start_local_service` 拉起服务，并用 `cancel_pending_video` 安全放行崩溃遗留的待找回镜头（已完成渲染绝不误删）。微调工程或单镜参数可用 `update_project` / `update_shot`，整集补缺用 `auto_direct`。工具使用从 1 开始的集号和镜号。
 4. 按时间审片用只读工具 `inspect_timeline`。例如查第一集 01:11，传 `{"projectId":"工程ID","episode":1,"atMs":71000}`。可用 `shot` 代替 `atMs`，省略两项时查整集。返回命中镜、镜内偏移、相邻镜和同场回访。剪辑时间 `durationMs` 按整集导出选片累计，生成计划见 `plannedMs`。区间含起点、不含终点。缺实测时长的镜号列在 `plannedOnly`。有音频分析计划时另列节拍和歌词起点，`cutMinusAudioMs` 正值表示剪辑比音频长。查询不解码文件，不校验歌词演唱时间。
 5. 比色或检查视角时可在查询中加 `referenceMs`。例如用 `atMs: 43400` 对照 `referenceMs: 38000`，按返回的镜号和镜内偏移找到两帧。同一镜内的两次查询保留各自偏移。文字资料只用于定位，色调和视线需看画面确认。
-6. 保持幕序运行，实时导出时保持窗口可见。任务随工程保存，关闭外部 Agent 不影响已提交任务。暂停在完成项保存后生效。工作室重启后需继续任务。网络重试复用原 requestId 和参数。成片在 `%LOCALAPPDATA%\MuxuStudio\Automation\Exports`，具体以任务记录为准。
+6. 保持 OneOnSet 运行，实时导出时保持窗口可见。任务随工程保存，关闭外部 Agent 不影响已提交任务。暂停在完成项保存后生效。工作室重启后需继续任务。网络重试复用原 requestId 和参数。成片在 `%LOCALAPPDATA%\MuxuStudio\Automation\Exports`，具体以任务记录为准。
 
 导入合并过的剪辑后，用 `shot` 操作工程，用 `sourceShots` 回查原分镜。局部返修可用 [音乐短片复盘与分层检查](docs/music-video-review.md) 中的离线命令核对前后景运动、原镜头复用、音轨和改动范围。
 
@@ -57,7 +61,10 @@ v0.5.30 支持在同一项目里同时打开多个分镜和形象设计窗口。
 ```powershell
 npm ci
 npm run package:win
+npm run package:tools
 ```
+
+打包结果位于 `release/`，包括 `OneOnSet-0.5.31-win-x64.exe`、`OneOnSet-0.5.31-local-tools.zip` 和各自的 `.sha256` 文件。只需桌面程序时可跳过最后一步。
 
 首次打包从 NuGet 获取固定版本的 WebView2 SDK，校验 SHA-256 后缓存到 `.local/webview2`。脚本先执行类型检查和前端构建，使用 [Node.js 单文件应用](https://nodejs.org/api/single-executable-applications.html) 嵌入服务和静态资源，再用系统 .NET Framework 的 64 位 C# 编译器生成带图标和版本信息的 Windows 图形程序。
 
@@ -69,11 +76,11 @@ npm run test:e2e
 Remove-Item Env:MUXU_TEST_EXE
 ```
 
-可用 `npm run package:tools` 生成独立的本机组件安装工具包和校验文件。已安装并登记全套组件后，还可运行 `node scripts/test-desktop.mjs --verify-components`，用临时桌面配置验证 EXE 能否识别它们。桌面版「模型接入」窗口可下载第三方软件声明。
+可用 `npm run test:win -- --upgrade-from "旧版 EXE 路径"` 在隔离的临时目录中验证旧版创建的测试项目和设置能否由新版恢复。已安装并登记全套组件后，还可运行 `node scripts/test-desktop.mjs --verify-components`，用临时桌面配置验证 EXE 能否识别它们。桌面版「模型接入」窗口可下载第三方软件声明。
 
 ## 从源码启动
 
-安装 Node.js 22.18 或更高版本，推荐在 Chrome 或 Edge 中使用。在 Windows 上双击 [启动幕序.cmd](./启动幕序.cmd)。首次从源码启动时，脚本会在缺少构建产物时安装依赖并构建。在控制台按 Ctrl+C 可结束本次服务。
+安装 Node.js 22.18 或更高版本，推荐在 Chrome 或 Edge 中使用。在 Windows 上双击 [启动OneOnSet.cmd](./启动OneOnSet.cmd)。缺少构建产物或仍保留更名前的前端时，脚本会按需安装依赖并重新构建。在控制台按 Ctrl+C 可结束本次服务。
 
 从源码手动运行时，在仓库目录执行以下命令。
 
@@ -89,7 +96,7 @@ npm start
 
 默认画幅是手机竖屏 9:16。点击创作框下方的比例按钮，可在竖屏（3:4、9:16）、方形（1:1）和横屏（21:9、16:9、4:3）之间切换。
 
-1. 在「短剧工作室」选择风格和画面比例，用「生成设置」调整面向观众、1–100 集的集数、模型分工和媒体生成方式。输入故事构想，或者用「试试示例」生成可编辑的提示词，确认内容后点击「生成大纲」。
+1. 在「一人片场」选择风格和画面比例，用「生成设置」调整面向观众、1–100 集的集数、模型分工和媒体生成方式。输入故事构想，或者用「试试示例」生成可编辑的提示词，确认内容后点击「生成大纲」。
 2. 在画布上直接修改标题和大纲。右侧助手提供下一步选项，默认每次写一集。将改稿意见填入「补充要求」后选择相应操作。需要全剧沿用的要求写进「项目记忆」，可以随时暂停。左侧「历史」可以预览和恢复剧本旧稿。
 3. 已有完整剧本时，可从「上传剧本」进入，选择文件或粘贴文字。每集用独立一行的「第 1 集 雨夜」或「EP.01 雨夜」开头，系统会按标题分集。没有集标题的剧本按单集处理。
 4. 正文全部完成后点击「分析剧本」，先检查角色造型、场景和道具的空卡片，选择立绘或三视图构图。可以自行上传、编辑资产，也可以让助手批量补图。制作资产不会自动开始分镜或视频。
@@ -142,9 +149,9 @@ npm start
 ## 设置三个文字 Agent
 
 1. 点击创作框下方的「生成设置」。在「剧本编剧」「美术统筹」「分镜导演」每一行依次选择服务、模型、思考强度。三位助手可以共用一个服务，分别设置不同的模型和档位。「试试示例」、大纲和正文使用编剧设置，分析剧本使用美术统筹设置，制作分镜使用分镜导演设置。图片与视频仍单独设置。
-2. 选「跟随服务默认」时，幕序沿用该服务的默认配置。选定具体模型后，可选档位随模型变化。「模型默认」表示本次请求不指定强度。固定强度和缺少档位信息的模型显示「不可调」。切换服务会清空该行模型和强度，切换模型只保留兼容的档位。
+2. 选「跟随服务默认」时，OneOnSet 沿用该服务的默认配置。选定具体模型后，可选档位随模型变化。「模型默认」表示本次请求不指定强度。固定强度和缺少档位信息的模型显示「不可调」。切换服务会清空该行模型和强度，切换模型只保留兼容的档位。
 3. 工作室的分工随改随存，写入本机 `localStorage`，重启后会继续用作新项目的默认值。已有项目请在画布的「助手分工」里修改，设置随项目保存到 IndexedDB。旧项目保留原来的服务选择，初始跟随服务默认。
-4. 更换账号后可在「模型接入」点「刷新状态」。幕序优先读取本机 Codex 和 Antigravity CLI 的模型目录，查询失败时使用内置列表。其他服务使用内置列表，实际可用性取决于账号、服务端和 CLI 版本。如果已存档位不再适用，界面会提醒重新选择，避免静默改用其他强度。
+4. 更换账号后可在「模型接入」点「刷新状态」。OneOnSet 优先读取本机 Codex 和 Antigravity CLI 的模型目录，查询失败时使用内置列表。其他服务使用内置列表，实际可用性取决于账号、服务端和 CLI 版本。如果已存档位不再适用，界面会提醒重新选择，避免静默改用其他强度。
 
 [Codex 配置](https://developers.openai.com/codex/config-reference/)和 [Antigravity 强度](https://antigravity.google/docs/cli/commands/effort/)只在本次调用生效。[DeepSeek API](https://api-docs.deepseek.com/guides/thinking_mode) 和 [Harness 账号模型](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm-deepseek-account/README.zh.md)可选关闭、低、高、最高。Gemini CLI 提供低和高，使用 [Gemini API](https://ai.google.dev/gemini-api/docs/thinking) 时按模型展示更多档位。角色分工中只保存服务、模型 ID 和强度，不保存密钥和令牌。
 
@@ -155,7 +162,7 @@ npm start
 从 v0.5.6 起，首次使用时图片默认生成离线示意图，视频默认使用「ComfyUI 本机」的 Wan 2.2 TI2V 5B，分辨率为 480p。升级时，旧设置和旧项目中未指定视频服务或使用「离线预演」的选项会改为本机 Wan。原有图片设置、已选的 Gemini 或 ComfyUI 视频设置及已有片段都会保留。打开项目不会自动渲染。若只需检查节奏，可手动选回「离线预演」，重启后仍会沿用。
 
 - 图片可使用离线示意图、Codex CLI、ComfyUI 本机、Antigravity CLI 或 [Gemini 图片 API](https://aistudio.google.com/docs/image-generation)。Antigravity 需要本地已登录的官方 CLI，启动和「刷新状态」时以空输入检查工具列表。检测到 `generate_image` 才会显示该选项。它使用 CLI 的[内置图片助手](https://antigravity.google/docs/subagents/?tab=cli)，由服务决定实际图片模型与尺寸。确认后会提交图片提示词和相关风格图、角色参考图，可能占用额度，CLI 可能自动重试。工作室会清理本次临时参考图，CLI 仍可能保留会话和产物。
-- 视频可选「ComfyUI 本机」、「自定义视频 API」、「离线预演」或 [Gemini Omni 视频 API](https://aistudio.google.com/docs/omni)。Gemini 视频支持 3 至 15 秒的单镜头，按横竖方向输出 16:9 或 9:16，其他画幅在导出时适配。可选 360p、720p、1080p 和 4k，后两种经放大输出。视频请求和结果会保存在 Google 服务端，幕序等文件就绪后下载。停止任务会中止本地等待，已送出的请求可能仍会计费。
+- 视频可选「ComfyUI 本机」、「自定义视频 API」、「离线预演」或 [Gemini Omni 视频 API](https://aistudio.google.com/docs/omni)。Gemini 视频支持 3 至 15 秒的单镜头，按横竖方向输出 16:9 或 9:16，其他画幅在导出时适配。可选 360p、720p、1080p 和 4k，后两种经放大输出。视频请求和结果会保存在 Google 服务端，OneOnSet 等文件就绪后下载。停止任务会中止本地等待，已送出的请求可能仍会计费。
 - 本机 Antigravity CLI 1.6.2 的工具列表与 [Codex CLI 0.178.0 的生成格式](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/ext/image-generation/src/artifact.rs)均未提供直接生成视频的原生能力，因此当前不作为视频服务。CLI 登录无法替代 Gemini API Key。所选服务不可用时会保留原设置并提示检查接入，不会自动切到其他账号或 API。
 
 ### 自定义图片 API
@@ -427,8 +434,8 @@ A14B 会下载 [QuantStack 的 HighNoise 与 LowNoise 两份 Q4_K_M](https://hug
 ### 复用本机账号
 
 - [Antigravity 登录状态](https://antigravity.google/docs/install/?tab=cli) 由 `agy login --status` 判断。若桌面端已经登录而 CLI 提示未登录，请在同一 Windows 用户下确认 `agy` 已授权。生成时使用[标准输入的单轮消息](https://antigravity.google/docs/cli/headless/)，只取成功结果中的正文。
-- [DeepSeek Harness 无界面模式](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.zh.md#credentials) 默认关闭桌面凭据。幕序为每次调用传入临时 `--patch`，通过官方账号服务 `getState()` 检测本地登录。账号路由与 DeepSeek API 独立，不会自动切换计费方式。若只在 Harness 配置了 API Key，请使用「DeepSeek」单独配置 API。检测到本地登录不代表远端授权、网络或余额一定可用。
-- 幕序不读取或复制这两个客户端的令牌，不自动发起登录，不修改常用模型设置。两者用于文字助手时只发送文字。Antigravity 图片生成单独确认。生成使用临时工作目录和工具限制，已提交的任务可能消耗对应账号额度。若检测超时，设置会显示「登录待验证」，可刷新或确认后尝试生成。
+- [DeepSeek Harness 无界面模式](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.zh.md#credentials) 默认关闭桌面凭据。OneOnSet 为每次调用传入临时 `--patch`，通过官方账号服务 `getState()` 检测本地登录。账号路由与 DeepSeek API 独立，不会自动切换计费方式。若只在 Harness 配置了 API Key，请使用「DeepSeek」单独配置 API。检测到本地登录不代表远端授权、网络或余额一定可用。
+- OneOnSet 不读取或复制这两个客户端的令牌，不自动发起登录，不修改常用模型设置。两者用于文字助手时只发送文字。Antigravity 图片生成单独确认。生成使用临时工作目录和工具限制，已提交的任务可能消耗对应账号额度。若检测超时，设置会显示「登录待验证」，可刷新或确认后尝试生成。
 - 打包默认使用隔离测试环境。在两项 CLI 都已登录的机器上，可以额外运行 `npm run test:win -- --verify-cli` 验证 EXE 的自动识别。该检查只读取窗口中的两个连接状态，使用独立测试项目目录，不提交真实生成任务。
 
 「模型接入」页点「保存设置」后，自定义模型 ID 和 Gemini CLI 偏好保存在本机，重启时恢复。手动输入的 API 密钥只存在本地服务进程内，退出后清空。也可在启动前配置环境变量。不要把真实密钥写入仓库。

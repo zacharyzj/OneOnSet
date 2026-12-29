@@ -12,7 +12,7 @@ assert.equal(process.platform, 'win32', '请在 Windows 上验证打包产物。
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const source = process.argv[2]
   ? resolve(process.argv[2])
-  : new URL(`../release/MuxuStudio-${version}-win-x64.exe`, import.meta.url)
+  : new URL(`../release/OneOnSet-${version}-win-x64.exe`, import.meta.url)
 const dist = resolve(import.meta.dirname, '../dist')
 const host = '127.0.0.1'
 const probe = createServer().listen(0, host)
@@ -80,7 +80,7 @@ async function checkApi() {
 
 // The child gets a standalone copy and no credentials, CLI path, or Node configuration.
 const temp = await realpath(tmpdir())
-const prefix = '幕序 独立验收-'
+const prefix = 'OneOnSet 独立验收-'
 const cwd = await mkdtemp(join(temp, prefix))
 const exe = join(cwd, '测试 工作室.exe')
 const children = []
@@ -93,6 +93,8 @@ async function launch() {
       PORT: String(port),
       PATH: '',
       USERPROFILE: cwd,
+      LOCALAPPDATA: cwd,
+      MUXU_DESKTOP_TEST_DIR: cwd,
       TEMP: cwd,
       TMP: cwd,
       SystemRoot: process.env.SystemRoot,
@@ -123,6 +125,7 @@ try {
   const count = await checkFiles()
   const notices = await send('/licenses.txt')
   assert.equal(notices.code, 200)
+  assert.match(notices.body.toString(), /^OneOnSet · 一人片场 · 第三方软件声明/)
   assert.match(notices.body.toString(), /Node\.js v[0-9]+/)
   await checkApi()
   const second = await launch()

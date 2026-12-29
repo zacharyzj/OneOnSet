@@ -76,7 +76,7 @@ test('installMcpClient writes Codex, Gemini CLI and Antigravity configs + skills
   assert.equal(before.gemini.configured, false)
   assert.equal(before.antigravity.configured, false)
 
-  const skill = '---\nname: muxu-director\n---\n# 幕序导演\n'
+  const skill = '---\nname: muxu-director\n---\n# OneOnSet 导演\n'
   for (const client of ['codex', 'gemini', 'antigravity'] as const) {
     const res = await installMcpClient({ client, config: sample, skillContent: skill, home })
     const paths = clientPaths(client, home)

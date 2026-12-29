@@ -9,8 +9,12 @@ using System.Windows.Forms;
 
 internal static class Program
 {
-    internal const string Title = "幕序 · 短剧工作室";
+    internal const string Brand = "OneOnSet";
+    internal const string Title = Brand + " · 一人片场";
     internal const string ServiceName = "StudioService.exe";
+    // Keep the original profile, origin port and activation event across rebrands.
+    // A different profile or origin would hide existing WebView2 IndexedDB data.
+    private const string WorkspaceId = "MuxuStudio";
     internal static string Home, Runtime;
     internal static int Port = 14317;
     internal static bool Testing;
@@ -30,10 +34,10 @@ internal static class Program
         {
             string test = Environment.GetEnvironmentVariable("MUXU_DESKTOP_TEST_DIR");
             Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "MuxuStudio");
+                WorkspaceId);
             if (!String.IsNullOrEmpty(test) && Path.IsPathRooted(test))
             {
-                Home = Path.Combine(Path.GetFullPath(test), "MuxuStudio");
+                Home = Path.Combine(Path.GetFullPath(test), WorkspaceId);
                 Testing = true;
                 Trace("Starting");
                 int port;
@@ -56,7 +60,7 @@ internal static class Program
             // One independent foreground window per Windows session and data folder.
             string key;
             using (var input = new MemoryStream(Encoding.UTF8.GetBytes(Home.ToUpperInvariant())))
-                key = @"Local\MuxuStudio-" + Digest(input).Substring(0, 20);
+                key = @"Local\" + WorkspaceId + "-" + Digest(input).Substring(0, 20);
             bool first;
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, key, out first))
             {

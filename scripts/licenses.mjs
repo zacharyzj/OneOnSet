@@ -8,7 +8,7 @@ const read = (dir, file) => readFile(join(dir, file), 'utf8')
 export async function licenses(...additional) {
   const { packages } = JSON.parse(await read(root, 'package-lock.json'))
   const notices = [
-    '幕序 · 第三方软件声明',
+    'OneOnSet · 一人片场 · 第三方软件声明',
     `Node.js ${process.version}\n\n${await read(dirname(process.execPath), 'LICENSE')}`,
     ...additional,
   ]

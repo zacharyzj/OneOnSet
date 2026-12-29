@@ -12,7 +12,7 @@ const tar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
 const project = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const { version } = project
 assert.match(version, /^\d+\.\d+\.\d+$/, '请使用 x.y.z 格式的版本号。')
-const folder = 'MuxuStudio-' + version + '-local-tools'
+const folder = 'OneOnSet-' + version + '-local-tools'
 const zip = folder + '.zip'
 
 // Do not copy the project's dependencies, other scripts, local runtimes or caches.
@@ -36,7 +36,7 @@ for (const name of [
   assert.ok(typeof command === 'string' && command.trim(), '缺少安装命令 ' + name)
   scripts[name] = command
 }
-const manifest = { name: 'jimeng-studio', type: 'module', version, scripts }
+const manifest = { name: project.name, type: 'module', version, scripts }
 const files = new Map([['package.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n')]])
 const notes = `docs/releases/v${version}.md`
 for (const name of [

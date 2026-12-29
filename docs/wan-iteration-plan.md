@@ -1,4 +1,4 @@
-# 幕序 · Wan 下一轮优化计划
+# OneOnSet · Wan 下一轮优化计划
 
 2026-12-24　｜　设计提案　｜　Windows · RTX 4080 16 GB · 64 GB 内存
 

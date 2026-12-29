@@ -60,9 +60,9 @@ export async function buildDesktop({ root, stage, version, candidate, icons, ser
     join(stage, 'Bundle.cs'),
     `using System.Collections.Generic;
 using System.Reflection;
-[assembly: AssemblyTitle("幕序 · 短剧工作室")]
-[assembly: AssemblyProduct("幕序 · 短剧工作室")]
-[assembly: AssemblyCompany("幕序")]
+[assembly: AssemblyTitle(Program.Title)]
+[assembly: AssemblyProduct(Program.Brand)]
+[assembly: AssemblyCompany(Program.Brand)]
 [assembly: AssemblyVersion("${version}.0")]
 [assembly: AssemblyFileVersion("${version}.0")]
 [assembly: AssemblyInformationalVersion("${version}")]

@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { registeredRoot } from './component-root.ts'
 
 test('桌面服务只使用明确登记的本机组件目录', { skip: process.platform !== 'win32' }, async (t) => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), '幕序 注册验证-')))
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'OneOnSet 注册验证-')))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const root = join(dir, '组件 目录')
   const file = join(dir, 'local-components.json')
@@ -27,4 +27,8 @@ test('桌面服务只使用明确登记的本机组件目录', { skip: process.p
   assert.equal(registeredRoot(dir), '')
   await writeFile(join(root, 'scripts', 'link-local.mjs'), '')
   assert.equal(registeredRoot(dir), root)
+  await writeFile(join(root, 'package.json'), '{"name":"oneonset"}')
+  assert.equal(registeredRoot(dir), root)
+  await writeFile(join(root, 'package.json'), '{"name":"other"}')
+  assert.equal(registeredRoot(dir), '')
 })

@@ -1,10 +1,10 @@
 # 本机配乐（ACE-Step 1.5 Turbo）
 
-幕序在本机用 ACE-Step 生成纯音乐。提示词和输出音频留在本机。安装需要联网，生成时不启动网页、不登录云服务、也不会切换到付费模型。
+OneOnSet 在本机用 ACE-Step 生成纯音乐。提示词和输出音频留在本机。安装需要联网，生成时不启动网页、不登录云服务、也不会切换到付费模型。
 
 ## Windows 安装
 
-在项目根目录执行 `npm run local:music` 安装，执行 `npm run local:music -- status` 检查状态。幕序界面支持 10 至 120 秒的整数时长，提示词最多 500 字。
+在项目根目录执行 `npm run local:music` 安装，执行 `npm run local:music -- status` 检查状态。OneOnSet 界面支持 10 至 120 秒的整数时长，提示词最多 500 字。
 
 如需单独运行脚本，先准备 `.local/tools/bin/uv.exe` 和 Python 3.11。以下示例使用项目自带解释器，也可用已安装的 `py -3.11` 运行同一脚本。推理使用独立的 `.local/ace-music/venv`，不更改系统 Python。
 

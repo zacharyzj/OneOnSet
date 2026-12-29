@@ -7,6 +7,7 @@ import { ledgerAfterRename } from './automationPlan.ts'
 import type { WorkflowLedger } from './automationTypes.ts'
 
 const db = new Promise<IDBDatabase>((resolve, reject) => {
+  // OneOnSet continues to read and write the original workspace in place.
   const open = indexedDB.open('muxu-studio', 1)
   open.onupgradeneeded = () => {
     open.result.createObjectStore('projects', { keyPath: 'id' })

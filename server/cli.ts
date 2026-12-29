@@ -173,7 +173,7 @@ export async function cliText(
   const command = findCLI(name)
   if (!command) throw new Error('请先安装 ' + name + ' CLI 并登录。')
   const options = model ? ['--model', model] : []
-  const dir = await mkdtemp(join(tmpdir(), 'jimeng-'))
+  const dir = await mkdtemp(join(tmpdir(), 'oneonset-'))
   try {
     const files: string[] = []
     for (const ref of refs) {

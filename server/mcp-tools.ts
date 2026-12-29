@@ -44,7 +44,7 @@ const fields = {
   },
   title: text(100, '工程标题。'),
   idea: text(8000, '故事创意或剧本需求。'),
-  style: text(100, '幕序内置画面风格名称。'),
+  style: text(100, 'OneOnSet 内置画面风格名称。'),
   ratio: { type: 'string', enum: ['9:16', '16:9'], description: '画幅。' },
   service: {
     type: 'string',
@@ -93,7 +93,7 @@ const individual: Record<string, Definition> = {
     description: '启动或重启本机 ComfyUI / MiniMax H3 / Wan 服务，避免人工点击桌面端启动。',
     required: ['service'],
   },
-  list_projects: { description: '列出可访问的幕序本地工程。', readOnly: true },
+  list_projects: { description: '列出可访问的 OneOnSet 本地工程。', readOnly: true },
   get_project: {
     description: '读取工程概览，可指定集和镜头查看制作状态。',
     required: ['projectId'],
@@ -122,7 +122,7 @@ const individual: Record<string, Definition> = {
     required: ['projectId', 'episode', 'shot'],
   },
   create_project: {
-    description: '用桌面端设置新建空白幕序工程。',
+    description: '用桌面端设置新建空白 OneOnSet 工程。',
     required: ['title', 'idea', 'requestId'],
     optional: ['ratio', 'style', 'episodes', 'episodeMinutes'],
   },
@@ -242,7 +242,7 @@ function matches(field: FieldSpec, value: unknown) {
 
 export function validateCall(name: string, args: unknown): Record<string, unknown> {
   const spec = mcpTools.find((t) => t.name === name)?.inputSchema
-  if (!spec) throw Error('未知的幕序工具。')
+  if (!spec) throw Error('未知的 OneOnSet 工具。')
   if (!args || typeof args !== 'object' || Object.getPrototypeOf(args) !== Object.prototype)
     throw Error('工具参数必须为对象。')
   for (const key of spec.required) {

@@ -185,6 +185,8 @@ test('legacy initialization, discovery, UTF-8 responses, transport cancellation 
   )
   assert.equal(replies[0].error.code, -32600)
   assert.equal(replies[1].result.protocolVersion, '2025-11-25')
+  assert.equal(replies[1].result.serverInfo.name, 'muxu-studio')
+  assert.equal(replies[1].result.serverInfo.title, 'OneOnSet · 一人片场')
   assert.deepEqual(replies[2].result.tools, mcpTools)
   assert.deepEqual(replies[3].result, {})
   const answer = { name: 'generate_video', args }

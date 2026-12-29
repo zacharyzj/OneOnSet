@@ -93,6 +93,7 @@ internal static class Acceptance
             return;
         }
         if (step != "create" && step != "reopen" && step != "accounts") return;
+        await Check(web, "document.title === '" + Program.Title + "'");
         if (step == "accounts")
         {
             // Optional status-only smoke test using the installed CLIs. Never start a turn.

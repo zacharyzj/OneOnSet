@@ -15,7 +15,7 @@ npm run local:keep -- verify
 npm run local:postprocess -- status
 ```
 
-- 已安装幕序便携版 ComfyUI 时复用其 Python，无需启动 ComfyUI。没有时安装命令会先准备便携运行环境。首次安装建议为环境预留 13 GiB，另为 KEEP 下载和展开预留 1 GiB。处理视频还需临时空间，长镜头的无损中间文件可能达到数 GiB。
+- 已安装 OneOnSet 便携版 ComfyUI 时复用其 Python，无需启动 ComfyUI。没有时安装命令会先准备便携运行环境。首次安装建议为环境预留 13 GiB，另为 KEEP 下载和展开预留 1 GiB。处理视频还需临时空间，长镜头的无损中间文件可能达到数 GiB。
 - `status` 检查文件与依赖。安装及 `verify` 校验 SHA-256，并在 CPU 严格加载权重与检测器。只有处理可修复人脸时才需要 CUDA。下载中断可重跑，复用校验通过的文件。已有文件校验失败时请移走对应的损坏文件再安装。
 - `.local/keep/models` 存放 [KEEP 通用权重](https://github.com/jnjaby/KEEP/releases/tag/v1.0.0) 和 [YuNet 检测器](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet)。`.local/keep/cache` 缓存固定版本的下载件，`.local/keep/site` 包含推理依赖与许可。安装器仅提取推理所需模块，使用隔离的 OpenCV、[GMFlow](https://github.com/haofeixu/gmflow) 与 [Diffusers 0.11.0](https://github.com/huggingface/diffusers/tree/v0.11.0) 注意力实现。不会改写 ComfyUI 的节点或全局 Python。
 - 使用支持 KEEP 的桌面版时，首次登记本机组件目录需运行 `npm run local:link` 并重启。已登记时点击「刷新组件」。旧版 EXE 需要更新程序后才有入口。

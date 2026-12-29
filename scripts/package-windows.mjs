@@ -16,7 +16,7 @@ if (process.platform !== 'win32' || process.arch !== 'x64' || major < 25 || (maj
 const root = join(import.meta.dirname, '..')
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('请使用 x.y.z 格式的版本号。')
-const name = `MuxuStudio-${version}-win-x64.exe`
+const name = `OneOnSet-${version}-win-x64.exe`
 const dist = join(root, 'dist')
 const release = join(root, 'release')
 
@@ -43,14 +43,14 @@ function brand(binary, icons) {
   for (const group of Resource.IconGroupEntry.fromEntries(entries)) {
     Resource.IconGroupEntry.replaceIconsForResource(entries, group.id, group.lang, icons)
   }
-  const title = '幕序 · 本地模型服务'
+  const title = 'OneOnSet · 本地模型服务'
   for (const vi of Resource.VersionInfo.fromEntries(entries)) {
     for (const lang of vi.getAllLanguagesForStringValues()) {
       vi.setFileVersion(version + '.0', lang.lang)
       vi.setProductVersion(version + '.0', lang.lang)
       vi.setStringValues(lang, {
-        CompanyName: '幕序',
-        ProductName: title,
+        CompanyName: 'OneOnSet',
+        ProductName: 'OneOnSet',
         FileDescription: title,
         OriginalFilename: basename(service),
         InternalName: 'StudioService',

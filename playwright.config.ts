@@ -22,7 +22,7 @@ export default defineConfig({
   },
   webServer: {
     command: testExe
-      ? `release\\MuxuStudio-${version}-win-x64.exe --no-open`
+      ? `release\\OneOnSet-${version}-win-x64.exe --no-open`
       : process.env.MUXU_TEST_SOURCE === '1'
         ? 'node server/index.ts --dev'
         : 'node server/index.ts',

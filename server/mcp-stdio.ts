@@ -15,7 +15,8 @@ function isId(value: unknown): value is Id {
 const legacy = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const current = '2026-07-28'
 const supported = [current, ...legacy]
-const serverInfo = { name: 'muxu-studio', version: manifest.version }
+// Keep the identifier stable for existing MCP clients and expose the new display title.
+const serverInfo = { name: 'muxu-studio', title: 'OneOnSet · 一人片场', version: manifest.version }
 const service = {
   capabilities: { tools: {} },
   instructions:
@@ -96,7 +97,9 @@ export async function runStdio(call: Call) {
       if (!controller.signal.aborted)
         reply({
           isError: true,
-          content: [{ type: 'text', text: error instanceof Error ? error.message : '幕序工具执行失败。' }],
+          content: [
+            { type: 'text', text: error instanceof Error ? error.message : 'OneOnSet 工具执行失败。' },
+          ],
         })
     } finally {
       active.delete(id)

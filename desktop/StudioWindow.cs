@@ -34,7 +34,7 @@ internal sealed class StudioWindow : Form
         Size = new Size((int)(area.Width * .9), (int)(area.Height * .9));
         if (area.Width <= 1440 || area.Height <= 860) WindowState = FormWindowState.Maximized;
         splash.Dock = DockStyle.Fill;
-        splash.Text = "幕序  ·  正在打开工作室…";
+        splash.Text = Program.Brand + "  ·  正在打开工作室…";
         splash.Font = new Font("Microsoft YaHei UI", 14);
         splash.ForeColor = Color.FromArgb(213, 251, 114);
         splash.TextAlign = ContentAlignment.MiddleCenter;

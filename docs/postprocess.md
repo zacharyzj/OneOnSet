@@ -13,7 +13,7 @@
 
 ## 安装和检查
 
-在 Windows x64 的项目或本机组件目录用 PowerShell 执行。需要 Node.js 22.18+，补帧和超分需要支持 CUDA 13 的 NVIDIA 驱动。首次安装下载固定版本的 ComfyUI 便携环境，建议预留 13 GiB 空间。已安装幕序同目录的便携版时，只额外下载约 90 MB 的两份权重。脚本复用便携版的 Python、PyAV 和原生节点，无需生成视频用的 Wan 权重或额外自定义节点，也不要求启动 ComfyUI 服务。
+在 Windows x64 的项目或本机组件目录用 PowerShell 执行。需要 Node.js 22.18+，补帧和超分需要支持 CUDA 13 的 NVIDIA 驱动。首次安装下载固定版本的 ComfyUI 便携环境，建议预留 13 GiB 空间。已安装 OneOnSet 同目录的便携版时，只额外下载约 90 MB 的两份权重。脚本复用便携版的 Python、PyAV 和原生节点，无需生成视频用的 Wan 权重或额外自定义节点，也不要求启动 ComfyUI 服务。
 
 ```powershell
 npm run local:postprocess

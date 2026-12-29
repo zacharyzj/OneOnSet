@@ -19,8 +19,9 @@ export function registeredRoot(home?: string) {
     )
       return ''
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    // Previously registered toolkits keep their original package manifest.
     if (
-      pkg.name !== 'jimeng-studio' ||
+      !['oneonset', 'jimeng-studio'].includes(pkg.name) ||
       !existsSync(join(root, 'scripts', 'link-local.mjs')) ||
       !existsSync(join(root, '.local'))
     )

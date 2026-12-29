@@ -13,10 +13,12 @@ assert.equal(process.platform, 'win32', '请在 Windows 上验证桌面版。')
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const checkAccounts = process.argv[2] === '--verify-cli'
 const checkComponents = process.argv[2] === '--verify-components'
+const checkUpgrade = process.argv[2] === '--upgrade-from'
+if (checkUpgrade) assert.ok(process.argv[3], '请在 --upgrade-from 后指定旧版桌面 EXE 路径。')
 const source =
-  process.argv[2] && !checkAccounts && !checkComponents
+  process.argv[2] && !checkAccounts && !checkComponents && !checkUpgrade
     ? resolve(process.argv[2])
-    : new URL(`../release/MuxuStudio-${version}-win-x64.exe`, import.meta.url)
+    : new URL(`../release/OneOnSet-${version}-win-x64.exe`, import.meta.url)
 
 // Windows must launch this as a GUI application, without first creating a console.
 const file = await open(source)
@@ -41,9 +43,10 @@ async function unusedPort() {
 const port = await unusedPort()
 const origin = `http://${host}:${port}`
 const temp = await realpath(tmpdir())
-const prefix = '幕序 桌面验收-'
+const prefix = 'OneOnSet 桌面验收-'
 const cwd = await mkdtemp(join(temp, prefix))
-const exe = join(cwd, '独立 工作室.exe')
+const exe = join(cwd, 'OneOnSet 工作室.exe')
+const previous = join(cwd, 'MuxuStudio 工作室.exe')
 const windows = process.env.SystemRoot
 const powershell = join(windows, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const children = []
@@ -97,7 +100,9 @@ async function launch(step) {
   // Always give the sandbox a real shell root, including on a clean machine.
   for (const folder of ['Desktop', 'Documents', 'Downloads'])
     await mkdir(join(cwd, folder), { recursive: true })
-  const child = spawn(exe, [], {
+  // In upgrade mode the old build creates a sample in the same isolated profile.
+  // The new build must find its running window, then reopen the project after exit.
+  const child = spawn(checkUpgrade && step === 'create' ? previous : exe, [], {
     cwd,
     stdio: 'ignore',
     env: {
@@ -179,6 +184,7 @@ async function closeDesktop(instance) {
 
 try {
   await copyFile(source, exe)
+  if (checkUpgrade) await copyFile(resolve(process.argv[3]), previous)
   const first = await openDesktop('create')
   const outside = await fetch(origin + '/api/status', {
     method: 'POST',
@@ -211,6 +217,7 @@ try {
     (await readdir(folders[0])).includes(`http_127.0.0.1_${port}.indexeddb.leveldb`),
     '应定位到当前工作室的项目数据库',
   )
+  if (checkUpgrade) console.log('OneOnSet 已沿用旧版的单实例信号、WebView2 目录、项目和生成设置。')
   console.log(
     '桌面版验收通过，已验证 GUI 窗口、Wan 5B 和 A14B 选项、三位助手与图片和视频设置重启恢复、模拟 CLI 参数与示例、编剧逐集审阅与改稿、项目持久化、打开本地路径、重复启动与退出清理。',
   )
@@ -239,11 +246,7 @@ try {
     console.log('已通过实际 EXE 确认 Antigravity、DeepSeek Harness 的本机登录，未调用模型。')
   }
 } catch (error) {
-  console.error(
-    await readFile(join(cwd, '独立数据', 'MuxuStudio', 'startup.log'), 'utf8').catch(
-      () => '未能读取桌面启动日志',
-    ),
-  )
+  console.error(await readFile(log, 'utf8').catch(() => '未能读取桌面启动日志'))
   throw error
 } finally {
   for (const { child } of children) {

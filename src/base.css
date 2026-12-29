@@ -287,10 +287,10 @@ dialog::backdrop {
 .brand > button:first-child {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   line-height: 1;
-  font-size: 21px;
-  letter-spacing: 2px;
+  font-size: 18px;
+  letter-spacing: -0.03em;
 }
 .brand img {
   width: 32px;
@@ -484,7 +484,14 @@ dialog::backdrop {
     width: 163px;
   }
   .brand {
-    padding: 0 10px 0 15px;
+    padding: 0 7px 0 12px;
+  }
+  .brand > button:first-child {
+    gap: 6px;
+    font-size: 15px;
+  }
+  .brand img {
+    width: 24px;
   }
   .side-item,
   .recents button {
