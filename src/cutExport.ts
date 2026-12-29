@@ -2,11 +2,10 @@ import { exportCut } from './preview.ts'
 import { activeAmbience, addAmbience } from './shotAmbience.ts'
 import { prepareVoiceForVideo } from './shotTimeline.ts'
 import { playable } from './sound.ts'
-import type { Project, Episode, Shot } from './types.ts'
+import { exportTake } from './cutSelection.ts'
+import type { Project, Episode } from './types.ts'
 
-export function exportTake(s: Shot) {
-  return s.takeState && s.takeState !== 'approved' && s.lastApproved?.video ? { ...s, ...s.lastApproved } : s
-}
+export { exportTake }
 
 // Render a snapshot only. Choosing subtitles or falling back to a previously
 // approved take for this export must not change the editor's current take.

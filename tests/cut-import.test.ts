@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readCut } from '../src/cutImport.ts'
+import { inspectTimeline } from '../src/automationTimeline.ts'
 import { activeAmbience } from '../src/shotAmbience.ts'
 import { startAt, playable } from '../src/sound.ts'
 import { episodeSrt, subtitleCues } from '../src/subtitles.ts'
@@ -10,7 +11,11 @@ const defaults = { agents: { writer: 'codex', analyst: 'demo', director: 'demo' 
 const png = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0)
 const mp4 = '0000ftypisom'
 const wav = 'RIFF1234WAVE'
-function cut(patch: Record<string, unknown> = {}, meta: Record<string, unknown> = {}) {
+function cut(
+  patch: Record<string, unknown> = {},
+  meta: Record<string, unknown> = {},
+  second: Record<string, unknown> = {},
+) {
   const shot = {
     id: 'existing',
     scene: '雪道',
@@ -44,7 +49,7 @@ function cut(patch: Record<string, unknown> = {}, meta: Record<string, unknown> 
       outline: '测试',
       audience: '',
       assets: [],
-      shots: [shot, shot],
+      shots: [shot, { ...shot, ...second }],
       width: 960,
       height: 1708,
       fps: 32,
@@ -83,6 +88,50 @@ test('导入独立剪辑，另建项目与镜头并保留原片、首帧、可�
   a.processed = undefined
   assert.equal(startAt(ep.shots, 1), 5)
   assert.equal(activeAmbience(ep, 1), undefined)
+})
+test('无字幕剪辑导入后保持关闭，保留可编辑字幕，旧工程沿用开启默认值', async () => {
+  const settings = { enabled: false, shots: { injected: { text: '外部镜号' } } }
+  const [ep] = (await readCut(cut({}, { subtitles: settings }), defaults)).episodes
+  assert.equal(ep.subtitles?.enabled, false)
+  assert.equal(ep.subtitles?.shots.injected, undefined)
+  assert.equal(ep.subtitles?.shots[ep.shots[0].id].text, 'Run!\n跑！')
+  assert.equal((await readCut(cut(), defaults)).episodes[0].subtitles?.enabled, true)
+})
+test('时间查询保留合并镜的全部来源，切点和操作仍按工程镜号', async () => {
+  const group = [35, 36, 37, 38, 39]
+  const p = await readCut(cut({ sourceShots: group }, {}, { sourceShots: [40] }), defaults)
+  const first = inspectTimeline(p, 1, undefined, 1624)
+  assert.equal(first.focus, 1)
+  assert.equal(first.shotCount, 2)
+  assert.deepEqual(first.items[0].sourceShots, group)
+  assert.match(first.basis, /工程镜号 shot.*具体切点未知/)
+  first.items[0].sourceShots!.pop()
+  const second = inspectTimeline(p, 1, undefined, 1625, 0)
+  assert.equal(second.focus, 2)
+  assert.equal(second.reference?.shot, 1)
+  assert.deepEqual(
+    second.items.map((item) => item.sourceShots),
+    [group, [40]],
+  )
+})
+test('缺省或畸形的来源镜号不影响导入，也不推测或拼接残缺的来源列表', async () => {
+  for (const sourceShots of [
+    undefined,
+    null,
+    [],
+    '1',
+    [0],
+    [-1],
+    [1.5],
+    [2 ** 53],
+    [1, '2'],
+    Array(241).fill(1),
+  ]) {
+    const p = await readCut(cut({ sourceShots }), defaults)
+    assert.equal(p.episodes[0].shots[0].sourceShots, undefined)
+    const timeline = inspectTimeline(p, 1)
+    assert.doesNotMatch(JSON.stringify(timeline), /sourceShots/)
+  }
 })
 test('拒绝截断、非法索引、非媒体、伪造时长与越界字幕', async () => {
   const good = cut()

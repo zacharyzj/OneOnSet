@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { perform, steps } from '../src/generate.ts'
 import { makeProject, presets } from '../src/project.ts'
+import { lightGuidance } from '../src/sceneContinuity.ts'
 import { defaultVideoPrompt, videoPrompt, wanPrompt } from '../src/skills.ts'
 import type { Shot } from '../src/types.ts'
 
@@ -61,12 +62,12 @@ test('默认视频提示词取自分镜，清空自定义词后两个服务都�
   const shot = p.episodes[0].shots[1]
   shot.videoPrompt = '  '
   assert.equal(defaultVideoPrompt(shot), '红衣少女走来。仰拍远景')
-  assert.equal(
-    wanPrompt(p, shot, '加雨', []),
-    '红衣少女走来。仰拍远景。雨巷。加雨。' + p.style.prompt + '。只用自然光',
-  )
+  const wan = wanPrompt(p, shot, '加雨', [])
+  assert.equal(wan, '红衣少女走来。仰拍远景。雨巷。加雨。' + lightGuidance + p.style.prompt + '只用自然光')
+  assert.doesNotMatch(wan, /。。/)
   const prompt = videoPrompt(p, shot)
   assert.ok(prompt.includes(shot.description) && prompt.includes(shot.camera))
+  assert.ok(prompt.includes(lightGuidance))
   shot.videoPrompt = '推近'.repeat(500)
   assert.ok(wanPrompt(p, shot, '最后停住', []).includes('最后停住'))
 })

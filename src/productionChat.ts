@@ -1,7 +1,7 @@
-import { audioPromptContext, formatTimecode, shotAudioCueInfo } from './audioVideo.ts'
+import { audioPromptContext, shotAudioCueInfo } from './audioVideo.ts'
 import { usesLocalVideo } from './media.ts'
 import { episodeTargetSeconds, formatEpisodeMinutes } from './project.ts'
-import { startAt } from './sound.ts'
+import { clipDuration } from './subtitles.ts'
 import { simpleSceneRules } from './simpleScenes.ts'
 import { defaultVideoPrompt } from './skills.ts'
 import { tierRules, tierSuggestion } from './storyboardTier.ts'
@@ -68,9 +68,12 @@ export function productionBrief(p: Project, t: ProductionTarget): string {
   const selected = position(episode.shots, t.shot)
   const video = t.kind === 'video'
   const example = '格式 {"reply":"答复","edits":[{"shot":' + (selected ?? 1)
+  let end = 0
   const shots = episode.shots.map((s, i) => {
-    const start = startAt(episode.shots, i)
-    const audioWindow = p.audioPlan ? shotAudioCueInfo(p.audioPlan, start, s.seconds) : undefined
+    const start = end
+    const duration = clipDuration(s)
+    end += duration
+    const audioWindow = p.audioPlan ? shotAudioCueInfo(p.audioPlan, start, duration) : undefined
     return {
       shot: i + 1,
       scene: s.scene,
@@ -80,9 +83,9 @@ export function productionBrief(p: Project, t: ProductionTarget): string {
       expectation: s.expectation,
       ...(s.transition ? { transition: s.transition } : {}),
       ...(s.beatCue ? { beatCue: s.beatCue } : {}),
+      ...(p.audioPlan || p.cutId ? { clipWindowMs: [Math.round(start * 1000), Math.round(end * 1000)] } : {}),
       ...(audioWindow
         ? {
-            audioWindow: `${formatTimecode(start)}–${formatTimecode(start + s.seconds)}`,
             audioHits: audioWindow.hits.map((h) => `+${h.offset}s`),
             ...(audioWindow.lyrics.length ? { lyrics: audioWindow.lyrics } : {}),
           }
@@ -124,6 +127,11 @@ export function productionBrief(p: Project, t: ProductionTarget): string {
               ' 秒。'
             : ''),
     '第 ' + t.episode + ' 集，' + (selected ? '只允许修改镜头 ' + selected + '。' : '可讨论本集全部镜头。'),
+    ...(p.audioPlan || p.cutId
+      ? [
+          '按 clipWindowMs 定位当前剪辑，单位为全片毫秒，区间不含末端。缺少实测时长的镜头按计划估算。seconds 为生成时长，audioHits 为镜内相对秒数，歌词时间需听校。',
+        ]
+      : []),
     ...simpleSceneRules(p, video ? 'video' : 'shotReview'),
     rules,
     ...(video ? [] : ['对提出实质修改的镜头，随修改附上调整后的导演建议。' + tierRules]),

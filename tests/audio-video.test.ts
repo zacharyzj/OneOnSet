@@ -61,6 +61,19 @@ test('分析合成音频的 BPM、能量段落、强踩点与时长边界校验'
   assert.throws(() => analyzeAudioSamples(new Float32Array(8000 * 601), 8000), /最长支持 10 分钟/)
 })
 
+test('保留原声尾部和歌词毫秒，切点只归入后镜', () => {
+  const plan = analyzeAudioSamples(new Float32Array(30987), 10000, {
+    lyrics: '[offset:12]\n[00:01.637]灯亮\n[00:02.243]回头',
+  })
+  assert.equal(plan.duration, 3.099)
+  assert.equal(plan.sections.at(-1)?.end, plan.duration)
+  assert.equal(plan.timedLyrics?.[0].start, 1.625)
+  assert.equal(plan.timedLyrics?.[0].end, 2.231)
+  plan.hits = [{ time: 1.625, kind: 'accent', strength: 1 }]
+  assert.deepEqual(shotAudioCueInfo(plan, 0, 1.625).hits, [])
+  assert.equal(shotAudioCueInfo(plan, 1.625, 1).hits[0].offset, 0)
+})
+
 test('音频成片提示词、分镜解析、转场踩点、离线演示与 MCP 状态视图完整打通', () => {
   const plan = analyzeAudioSamples(syntheticTrack(16000, 24, 120), 16000, {
     fileName: 'neon-rush.wav',
@@ -87,7 +100,8 @@ test('音频成片提示词、分镜解析、转场踩点、离线演示与 MCP 
   assert.match(outlinePrompt, /音频驱动成片.*neon-rush\.wav/)
   assert.match(bodyPrompt, /街灯亮起/)
   assert.match(shotsPrompt, /transition.*beatCue/)
-  assert.match(shotsPrompt, /22 至 26 秒/)
+  assert.match(shotsPrompt, /目标合计 24 秒/)
+  assert.match(bodyPrompt, /被否定/)
 
   // Run full offline demo pipeline on the audio project.
   for (const task of ['outline', 'body', 'analyze', 'shots'] as const) {
@@ -134,6 +148,18 @@ test('音频成片提示词、分镜解析、转场踩点、离线演示与 MCP 
   // Verify storyboard director chat can edit transition & beatCue.
   const shotChat = chatPrompt(p, { kind: 'shots', episode: 1, shot: shots[0].id }, '把转场改成闪白硬切')
   assert.match(shotChat, /音频驱动成片/)
+  const trimmed = structuredClone(p)
+  trimmed.episodes[0].shots[0].quality = {
+    duration: 1.625,
+    width: 720,
+    height: 1280,
+    warnings: [],
+    samples: 12,
+  }
+  trimmed.audioPlan!.hits = [{ time: 1.625, kind: 'accent', strength: 1 }]
+  const edit = chatPrompt(trimmed, { kind: 'shots', episode: 1 }, '检查切点')
+  assert.match(edit, /"clipWindowMs":\[0,1625\],"audioHits":\[\]/)
+  assert.match(edit, /"clipWindowMs":\[1625,\d+\],"audioHits":\["\+0s"\]/)
   const edits = parseProductionEdits(p, { kind: 'shots', episode: 1, shot: shots[0].id }, [
     { shot: 1, transition: '闪白硬切', beatCue: '2.0 秒踩鼓点定格' },
   ])

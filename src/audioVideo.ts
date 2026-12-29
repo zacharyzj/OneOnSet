@@ -33,6 +33,7 @@ const envelopeFps = Math.round(1 / hopSeconds)
 
 const round1 = (n: number) => Math.round(n * 10) / 10
 const round2 = (n: number) => Math.round(n * 100) / 100
+const roundMs = (n: number) => Math.round(n * 1000) / 1000
 
 export function formatTimecode(seconds: number, fraction = false): string {
   const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0)
@@ -63,8 +64,8 @@ export function parseLyrics(raw: string, duration: number): { lyrics?: string; t
       const minutes = Number(m[1])
       const secs = Number(m[2])
       const sub = m[3] ? Number(m[3].padEnd(3, '0')) / 1000 : 0
-      const time = Math.max(0, round2(minutes * 60 + secs + sub - offsetSeconds))
-      if (time <= duration + 1) entries.push({ start: Math.min(round2(duration), time), text })
+      const time = Math.max(0, roundMs(minutes * 60 + secs + sub - offsetSeconds))
+      if (time <= duration + 1) entries.push({ start: Math.min(duration, time), text })
     }
   }
   if (!entries.length) {
@@ -80,8 +81,8 @@ export function parseLyrics(raw: string, duration: number): { lyrics?: string; t
     const nextStart = entries[i + 1]?.start
     const end =
       nextStart !== undefined && nextStart > entry.start
-        ? round2(Math.min(duration, nextStart))
-        : round2(Math.min(duration, entry.start + 6))
+        ? Math.min(duration, nextStart)
+        : Math.min(duration, roundMs(entry.start + 6))
     return { start: entry.start, end: Math.max(entry.start, end), text: entry.text }
   })
   return {
@@ -310,7 +311,7 @@ function detectSections(rms: Float32Array, beats: number[], hits: AudioHit[], du
     const step = duration / count
     for (let i = 1; i < count; i++) boundaries.push(round1(step * i))
   }
-  boundaries.push(round1(duration))
+  boundaries.push(duration)
 
   const rawSegments = boundaries.slice(0, -1).map((start, i) => {
     const end = boundaries[i + 1]
@@ -373,7 +374,7 @@ export function analyzeAudioSamples(
   options: { fileName?: string; lyrics?: string } = {},
 ): AudioPlan {
   if (!samples.length || !(sampleRate >= 8000)) throw Error('无法读取有效的音频采样数据。')
-  const duration = round1(samples.length / sampleRate)
+  const duration = roundMs(samples.length / sampleRate)
   if (duration < minAudioSeconds) throw Error(`音频时长需至少 ${minAudioSeconds} 秒。`)
   if (duration > maxAudioSeconds) throw Error(`单次音频成片最长支持 ${maxAudioSeconds / 60} 分钟。`)
 
@@ -481,9 +482,9 @@ export function shotAudioCueInfo(plan: AudioPlan, start: number, seconds: number
     plan.sections.find((s) => mid >= s.start && mid < s.end) ??
     plan.sections.find((s) => s.end > start && s.start < end)
   const hits = plan.hits
-    .filter((h) => h.time >= start - 0.05 && h.time <= end + 0.05)
+    .filter((h) => roundMs(h.time) >= roundMs(start) && roundMs(h.time) < roundMs(end))
     .map((h) => ({
-      offset: round1(Math.max(0, Math.min(seconds, h.time - start))),
+      offset: roundMs(h.time - start),
       absolute: h.time,
       kind: h.kind,
     }))
@@ -498,8 +499,8 @@ export function audioPromptContext(plan: AudioPlan, shotLength?: number) {
   const sections = plan.sections.map((s) => {
     const sectionHits = plan.hits.filter((h) => h.time >= s.start && h.time < s.end)
     const sectionLyrics = plan.timedLyrics
-      ?.filter((l) => l.start >= s.start - 0.3 && l.start < s.end)
-      .map((l) => `[${formatTimecode(l.start, true)}] ${l.text}`)
+      ?.filter((l) => l.start >= s.start && l.start < s.end)
+      .map((l) => `[${l.start.toFixed(3)} 秒] ${l.text}`)
     return {
       段落: s.label,
       时间段: `${formatTimecode(s.start)}–${formatTimecode(s.end)}`,

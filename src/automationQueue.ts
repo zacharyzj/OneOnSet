@@ -1,4 +1,5 @@
 import { loadAgentDefaults } from './agentSettings.ts'
+import { inspectTimeline } from './automationTimeline.ts'
 import { h3Model, mediaAgent, shotVideoAgent, wan14Model, wanSoundModel } from './media.ts'
 import { emptyEpisode, episodeTargetSeconds, makeProject, presets } from './project.ts'
 import {
@@ -392,6 +393,16 @@ export class WorkflowQueue {
     const shot = Number(args.shot) || undefined
     if (name === 'get_project') return projectView(p, episode, shot, state)
     if (!episode) throw Error('需要指定集数。')
+    if (name === 'inspect_timeline') {
+      selected(p, { episode, shot })
+      return inspectTimeline(
+        p,
+        episode,
+        shot,
+        args.atMs as number | undefined,
+        args.referenceMs as number | undefined,
+      )
+    }
     if (name === 'cancel_pending_video') {
       this.requireWrite()
       if (!shot) throw Error('需要指定镜头序号。')

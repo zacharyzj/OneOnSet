@@ -3,7 +3,10 @@ import test, { type TestContext } from 'node:test'
 import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas'
 import { boundarySheet, faceTrackSheet, inspectVideo, lipCheckpoints } from '../src/videoQuality.ts'
 import { reviewVideo } from '../src/videoReview.ts'
-import { makeProject, presets } from '../src/project.ts'
+import { inspectTake } from '../src/generate.ts'
+import { soundEvidence } from '../src/directorReview.ts'
+import { playable } from '../src/sound.ts'
+import { emptyEpisode, makeProject, presets } from '../src/project.ts'
 import type { Shot } from '../src/types.ts'
 
 const shot: Shot = {
@@ -97,6 +100,60 @@ function solid(ctx: SKRSContext2D, value: number) {
   ctx.fillStyle = 'rgb(' + [value, value, value] + ')'
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
 }
+
+test('按整集导出选片对照实拍镜尾，单独的动作联图不能证明看过前镜', async (t) => {
+  const seen: { clipStartSeconds: number; actualSeconds: number; previous?: { camera: string } }[] = []
+  const fake = clip(t, (ctx, i) => solid(ctx, 55 + (i % 12) * 10))
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/text')
+    const request = JSON.parse(String(init.body))
+    seen.push(JSON.parse(request.prompt.split('\n').at(-1)))
+    assert.equal(request.refs[1].name, '接镜与事件边界')
+    const pass = { verdict: 'pass', summary: '动作成立', issues: [], suggestion: '' }
+    return Response.json({ value: JSON.stringify(pass) })
+  })
+  const prev: Shot = {
+    ...shot,
+    id: 'prev',
+    video: blob,
+    camera: '窗边特写',
+    takeState: 'rejected',
+    lastApproved: {
+      video: new Blob(['approved']),
+      takeState: 'approved',
+      quality: { duration: 1.625, width: 480, height: 480, samples: 12, warnings: [] },
+    },
+  }
+  const rendered: Shot = {
+    ...shot,
+    video: blob,
+    characters: [],
+    cues: [{ kind: 'turn', start: 1, source: 'plan' }],
+  }
+  const ep = { ...emptyEpisode(), shots: [prev, rendered] }
+  const p = makeProject({
+    title: '接镜',
+    audience: '',
+    prompt: '',
+    references: [],
+    ratio: '9:16',
+    style: presets[0],
+    agents: { director: 'codex', writer: 'demo', analyst: 'demo' },
+    episodes: [ep],
+  })
+  const inspect = () => inspectTake(p, ep, 1, rendered, true, signal)
+  assert.equal((await inspect()).shot.quality?.review?.verdict, 'pass')
+  assert.equal(seen[0].clipStartSeconds, 1.625)
+  assert.equal((await soundEvidence(ep, 1)).clipStartSeconds, 1.625)
+  assert.equal(seen[0].actualSeconds, 4)
+  assert.equal(seen[0].previous?.camera, prev.camera)
+  assert.ok(fake.times.includes(3.99) && fake.times.some((n) => n < 0.011))
+  prev.lastApproved = undefined
+  assert.equal((await inspect()).shot.quality?.review?.verdict, 'uncertain')
+  assert.equal(seen[1].previous, undefined)
+  assert.equal(seen[1].clipStartSeconds, 4)
+  assert.equal((await soundEvidence(ep, 1)).clipStartSeconds, 4)
+})
 
 const box = (x: number, w = 0.15) => ({ x, y: 0.48, w, h: w * 1.15, confidence: 0.92 })
 
@@ -325,6 +382,48 @@ test('低分辨率、时长不符和全黑有提示，全黑不会重复诊断�
   assert.match(notes, /时长/)
   assert.match(notes, /黑屏/)
   assert.doesNotMatch(notes, /停滞|突变/)
+})
+
+test('复核剪辑成片与其口型、校准版本按剪辑时长，原片和新候选仍按生成时长', async (t) => {
+  clip(t, (ctx, i) => solid(ctx, 55 + (i % 12) * 10), { duration: 1.625 })
+  const processed = {
+    video: new Blob(['cut']),
+    seconds: 1.625,
+    fps: 24,
+    width: 480,
+    height: 480,
+    deflicker: false,
+    interpolate: false,
+    upscale: false,
+  }
+  const cut = { ...shot, video: blob, processed }
+  const lip: Shot = {
+    ...cut,
+    synced: new Blob(['synced']),
+    lipSync: { model: 'latentsync', afterPost: true },
+  }
+  const corrected: Shot = {
+    ...lip,
+    dubbing: { text: '好', audio: new Blob(['voice']), narration: false, voice: 'Ryan' },
+    timing: { state: 'corrected', video: new Blob(['corrected']), detail: '' },
+  }
+  for (const s of [cut, lip, corrected]) {
+    const video = playable(s)!
+    const { report } = await inspectVideo(video, { ...s, video }, signal)
+    assert.equal(report.duration, 1.625)
+    assert.deepEqual(report.warnings, [])
+  }
+  for (const video of [processed.video, lip.synced!]) {
+    const { report } = await inspectVideo(video, corrected, signal)
+    assert.deepEqual(report.warnings, [])
+  }
+  for (const video of [blob, new Blob(['new render'])]) {
+    const { report } = await inspectVideo(video, { ...cut, video }, signal)
+    assert.match(report.warnings.join(''), /分镜设定的 4 秒不符/)
+  }
+  const wrong = { ...cut, processed: { ...processed, seconds: 2.25 } }
+  const { report } = await inspectVideo(processed.video, wrong, signal)
+  assert.match(report.warnings.join(''), /剪辑设定的 2.25 秒不符/)
 })
 
 for (const sustained of [true, false]) {

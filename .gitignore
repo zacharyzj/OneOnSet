@@ -4,6 +4,7 @@ dist/
 release/
 .ref/
 .local/
+/.codex-attachments/
 *.log
 .env*
 !.env.example

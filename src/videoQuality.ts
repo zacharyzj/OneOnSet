@@ -305,8 +305,17 @@ export async function inspectVideo(
     if (!Number.isFinite(duration) || duration <= 0) return warn('无法读取有效视频时长，未完成抽帧。')
     report.duration = duration
     if (Math.min(w, h) < 360) warn('画面短边不足 360 像素，请检查导出清晰度。')
-    if (Math.abs(duration - shot.seconds) > 0.35)
-      warn('视频时长 ' + duration.toFixed(2) + ' 秒，与分镜设定的 ' + shot.seconds + ' 秒不符。')
+    // A review can pass the cut or its lip/timing derivative as shot.video.
+    // An unrelated new render must still match the original shot plan.
+    const post = shot.processed
+    const isCut =
+      post &&
+      (video === post.video || video === playable(shot) || (shot.lipSync?.afterPost && video === shot.synced))
+    const expected = isCut ? post.seconds : shot.seconds
+    if (Math.abs(duration - expected) > 0.35) {
+      const basis = isCut ? '剪辑' : '分镜'
+      warn(`视频时长 ${duration.toFixed(2)} 秒，与${basis}设定的 ${+expected.toFixed(3)} 秒不符。`)
+    }
     const scale = Math.min(1, 480 / Math.max(w, h))
     const width = Math.max(1, Math.round(w * scale)),
       height = Math.max(1, Math.round(h * scale))
@@ -549,16 +558,19 @@ export function lipCheckpoints(s: Shot) {
   return rows.length <= 4 ? rows : [rows[0], rows[1], rows.at(-2)!, rows.at(-1)!]
 }
 
+// An event sheet can exist without any OUT frames. Keep the same eligibility
+// test for choosing the media and for labelling the evidence sent to review.
+export function boundaryVideo(prev?: Shot) {
+  if (!prev || prev.videoOutdated || prev.videoSource === 'demo') return
+  if (prev.takeState && prev.takeState !== 'approved') return
+  const video = playable(prev)
+  return video?.size ? video : undefined
+}
+
 // Keep the regular grid unchanged: lip localization depends on uniform sample spacing.
 export async function boundarySheet(prev: Shot | undefined, s: Shot, signal: AbortSignal) {
   signal.throwIfAborted()
-  const previous =
-    prev &&
-    !prev.videoOutdated &&
-    prev.videoSource !== 'demo' &&
-    (!prev.takeState || prev.takeState === 'approved')
-      ? playable(prev)
-      : undefined
+  const previous = boundaryVideo(prev)
   const { actions, speech } = shotTimeline(s)
   const checks = lipCheckpoints(s)
   const points = [

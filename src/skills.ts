@@ -1,6 +1,7 @@
 import { assetsForShot } from './shotAssets.ts'
 import { audioPromptContext, formatTimecode } from './audioVideo.ts'
 import { episodeTargetSeconds, formatEpisodeMinutes } from './project.ts'
+import { lightGuidance, viewGuidance } from './sceneContinuity.ts'
 import { simpleSceneRules } from './simpleScenes.ts'
 import { classifyStoryboard, tierRules } from './storyboardTier.ts'
 import type { Asset, Episode, Project, Shot, Task } from './types.ts'
@@ -35,15 +36,19 @@ const contracts: Record<Task, string> = {
 结合参考资料进行原创改编，已有正文和确认过的设定保持连贯。尚未写正文时不要提前写台词或生成素材。
 格式 {"title":"剧名","episodes":[{"title":"分集标题","outline":"分集大纲"}]}`,
   body: `你是短剧编剧。仅完成指定一集的可拍摄正文，遵循用户修改过的大纲和前情。用户提出改稿时就在原文上修改。
+按故事时间安排全片的光线与色调变化，交代主光、天空与局部灯火的变化依据。切换景别不自动换时段，回场承接已发生的光线变化。
 每场写出场号、具体地点、日夜、内外景、环境光和声音、出场人物及服装。用可见动作、表情和自然对话推动冲突，交代重要道具的去向。用“角色名（语气）：对白”和“△ 动作”分行。保留结尾钩子。
 不要重复大纲、附加说明或续写下一集。正文使用纯文本，换行按 JSON 规范转义。
 格式 {"body":"场1-1 日 内 车站候车厅\\n出场人物：……\\n△ ……"}`,
   analyze: `你是影视美术统筹。通读全部正文，建立角色、场景及关键道具的资产清单。仅分析文字，不能出图。
+为重复出现的角色和道具写清稳定的本色、明暗分区和辨识细节。场景分别注明环境基调、可对照的中性表面和局部发光物，避免把灯光染色当成主体本色。
 同一实际地点分配一份场景资产和一个统一名称。不要把不同机位、景别、局部或回场拆成新地点。场景 description 先定全景基准机位与朝向，再写固定地标的相邻关系、左右纵深、出入口与通行路线、主光来源和表演轴线。单独注明可移动道具的初始状态。昼夜变化沿用同一布局，剧情改景才标注布局变化。
 同一角色使用统一姓名，跨场景不同服饰、年龄、身份造型各列一条，variant 为造型名。description 描述稳定的长相、发型、身形、服装配饰及质感，注明使用场景。场景需说明布局、陈设、光线和时间。道具注明外形、尺寸及用途。
 kind 只能用 character、scene 或 prop。episodes 是实际出现的集号（从 1 开始的数字数组）。同名同造型合并出场集号，不虚构正文没有的角色或地点。
 格式 {"assets":[{"kind":"character","name":"姓名","variant":"通勤装","description":"视觉设计","episodes":[1]}]}`,
   shots: `你是分镜导演。只拆解指定集的完整正文，按剧情顺序覆盖每一场，吸收已有分镜和修改意见。
+沿剧情时间安排色调，连续段保持环境基调与主体本色，灯火只影响照到的范围。光线转变写明触发和过渡，回场检查是否衔接。按指定参考镜对照同一主体的颜色。
+camera 区分客观、过肩、主观和反打。视线接镜时在前镜 expectation 写观察者位置、眼高、朝向和目标。主观镜头从该眼位重建近处遮挡、目标和远景，保持门窗内外关系。仅作视点且不可见的观察者不列入 characters。跨越门槛或切换到另一侧要有依据。
 同一地点跨镜共用一个场景全景和空间描述，回场也沿用原 scene 名。局部位置写入 description。按本镜机位推算可见地标、人物相对站位、视线与进出方向，反打按真实视角变化。expectation 交代镜尾位置和道具数量、朝向、开合及去向，回场承接上次离场状态。全景是制作参考，不必额外插入空镜。
 每个镜头写明景别、机位和运动，description 描述构图、人物服装动作、表情、环境、道具与转场，dialogue 保留说话人和原台词（无台词用空字符串）。相邻镜头动作和轴线连贯。单镜秒数为整数，最短 3 秒，不超过指定上限，长对白分镜。
 分清动作起势、受力变化、接触瞬间与余波，按先后写清触发动作和反应。高难度动作按阶段分镜，注明位移方向、支撑点、重复次数。受惊起身应从睡姿拍起，摔落保留接触地面和短促反弹。明确需要同步的拟音可以在动作前写镜内相对时间，例如「0.6 秒触地」「2.2 秒崩断」。动物按物种运动，优先用姿态、耳尾和眼神表演，不另加解释性对白，保留指定的简短叫声。区分角色心声与当面讲话，内心活动保留原台词并标注内心旁白，嘴部保持自然闭合。快动作与长对白冲突时用反应镜或画外音衔接，不随画面压缩口型。
@@ -71,8 +76,6 @@ function audioWorkflowRules(p: Project, task: Task): string[] {
   const plan = p.audioPlan
   if (!plan) return []
   const totalSec = Math.round(plan.duration)
-  const low = Math.max(3, Math.round(plan.duration * 0.92))
-  const high = Math.round(plan.duration * 1.08)
   if (task === 'outline') {
     return [
       `本项目是「音频驱动成片（MV / 音乐短片）」工作流。音频「${plan.fileName}」总长 ${formatTimecode(plan.duration)}（约 ${totalSec} 秒），节奏约 ${plan.bpm} BPM（${plan.mood}）。`,
@@ -82,6 +85,7 @@ function audioWorkflowRules(p: Project, task: Task): string[] {
   if (task === 'body') {
     return [
       `本项目是「音频驱动成片」工作流，原声音频总长 ${formatTimecode(plan.duration)}（约 ${totalSec} 秒，约 ${plan.bpm} BPM），将在后续成片中作为主音轨全程同步播放。`,
+      '按用户指定的音轨和已校准的绝对时间安排事件。歌词中被否定、缺席、想象的事物不当作实际出场。用人物反应、留白或相关动作承接。没有时间轴的歌词只提供叙事线索，节拍估算不能证明某句开唱。',
       '请按音频的段落起止时间组织每一场戏（如「场1-1 [0:00–0:24 前奏铺垫] 夜 外 雨夜街角」），紧扣对应时间段的歌词意象、能量变化与节奏快慢来写可见动作、情绪表演、灯光色彩变化、关键踩点动作与转场设计（如重拍硬切、匹配剪辑、甩镜、遮挡转场、闪切等）。',
       '除非你刻意安排少量需要角色出声念白的台词或旁白，否则不要把歌词直接写成角色对白，以免后续配音流程重复朗读歌词；把歌词意象转化为画面和动作，并在动作行中注明关键踩点与转场。',
     ]
@@ -89,7 +93,8 @@ function audioWorkflowRules(p: Project, task: Task): string[] {
   if (task === 'shots') {
     return [
       `本项目是「音频驱动成片」工作流，原声音频总长 ${formatTimecode(plan.duration)}（约 ${totalSec} 秒，约 ${plan.bpm} BPM）。`,
-      `请按时间顺序从 0 秒起完整拆解全曲，使全部镜头的 seconds 总和尽量落在 ${low} 至 ${high} 秒之间并贴近 ${totalSec} 秒（每镜为 3 至 ${p.shotLength} 秒的整数）。镜头切换与段落转场应尽量对齐音频「段落与踩点」中的强踩点/爆发重拍时刻。`,
+      `从 0 秒顺序拆解全曲，每镜为 3 至 ${p.shotLength} 秒的整数。原声长 ${plan.duration} 秒，目标合计 ${totalSec} 秒。若受单镜长度限制，选最接近的可行总长，在尾镜注明剪辑余量。逐段复算累计时间，保留前奏、停顿和尾奏。`,
+      '按落脚、接触、点亮等可见瞬间对拍，起势留在前面。注明动作从何处开始、在哪里结束和下镜如何接住。歌词提到却没有发生的动作避免演成事实。跨镜追踪人数、出场时机和道具状态，同一动作只完成一次。',
       '每个镜头除常规字段外，须额外填写 transition（该镜接下镜或入镜的转场方式，如“踩重拍硬切”“瞳孔匹配剪辑”“向右甩镜转场”“柔光叠化”）和 beatCue（镜内相对秒数的踩点动作编排，如“1.2 秒随重鼓抬头亮灯，2.8 秒副歌爆发推进”），并在 cues 中标注对应镜内秒数的可定位动作（impact/snap/turn 等）。',
       '歌词随原声轨播放，无额外念白时 dialogue 留空字符串 ""；仅在剧本明确安排人物开口对白或对口型演唱时才写入 dialogue。',
     ]
@@ -349,29 +354,37 @@ export function defaultVideoPrompt(shot: Shot): string {
   return [shot.description, shot.camera].filter(Boolean).join('。')
 }
 
+// Preserve punctuation inside user directions and only insert missing separators.
+function joinDirections(parts: (string | false | undefined)[]) {
+  let text = ''
+  for (const part of parts) {
+    if (!part) continue
+    if (text && !/[。！？!?\n]\s*$/.test(text)) text += '。'
+    text += part
+  }
+  return text
+}
+
 export function wanPrompt(p: Project, shot: Shot, instruction: string, visuals: Asset[]): string {
   const custom = shot.videoPrompt?.trim()
-  const direction = [
+  const direction = joinDirections([
     custom || defaultVideoPrompt(shot),
     shot.scene,
     shot.beatCue,
     shot.transition && '转场：' + shot.transition,
     instruction,
+    viewGuidance(shot, instruction),
+    lightGuidance,
     custom && shot.characters.join('、'),
     custom && shot.dialogue,
     p.style.prompt,
-  ]
-    .filter(Boolean)
-    .join('。')
+  ])
   // Bound supporting context without cutting off a retake or its one-off instructions.
-  return [
+  return joinDirections([
     direction,
     ...visuals.slice(0, 3).map((a) => a.name + ' ' + a.description),
     p.memoryEnabled && p.memory,
-  ]
-    .filter(Boolean)
-    .join('。')
-    .slice(0, custom ? direction.length + 950 : 950)
+  ]).slice(0, custom ? direction.length + 950 : 950)
 }
 
 export function videoPrompt(p: Project, shot: Shot): string {
@@ -386,6 +399,8 @@ export function videoPrompt(p: Project, shot: Shot): string {
       ...(custom ? { 画面与运镜: custom } : { 运镜: shot.camera, 画面: shot.description }),
       对白: shot.dialogue,
       预期: shot.expectation,
+      视线: viewGuidance(shot) || undefined,
+      光色: lightGuidance,
       ...(shot.beatCue ? { 踩点节奏: shot.beatCue } : {}),
       ...(shot.transition ? { 转场设计: shot.transition } : {}),
       表演: shot.voiceDirection,

@@ -16,7 +16,8 @@ import { prepareVoiceForVideo, shotTimeline } from './shotTimeline.ts'
 import { h3ContinueFrame } from './h3Continuity.ts'
 import { physicalCue } from './physicalContinuity.ts'
 import { performedMotion, voiceStages } from './voiceDirection.ts'
-import { boundarySheet } from './videoQuality.ts'
+import { boundarySheet, boundaryVideo, inspectVideo } from './videoQuality.ts'
+import { reviewPlacement } from './cutSelection.ts'
 import { api, message } from './api.ts'
 import { renderCloudVideo } from './cloudVideo.ts'
 import type { CloudJob, CustomVideoSettings } from './customVideo.ts'
@@ -25,7 +26,6 @@ import { checkBeforeVideo, frameRecomposition, frameProof, inspectCandidate } fr
 import { frameInputs } from './faceCard.ts'
 import { videoContext } from './shotDesign.ts'
 import { directVideo, directionKey, type VideoDirection } from './videoDirector.ts'
-import { inspectVideo } from './videoQuality.ts'
 import { auditStoryboard } from './directorReview.ts'
 import { calibrateShot, wanSpeechCue } from './lipTiming.ts'
 import { canReview, reviewVideo, type VideoQuality } from './videoReview.ts'
@@ -234,22 +234,27 @@ export async function inspectTake(
     hooks?.onRendered?.({ ...rendered, quality })
     await hooks?.onStage?.('review')
     try {
-      const prev = episode.shots[pos - 1]
+      const placement = reviewPlacement(episode, pos)
+      const prev = placement.episode.shots[pos - 1]
       const evidence = await boundarySheet(prev, rendered, signal)
-      const review = await reviewVideo(p, { ...rendered, quality }, sheet, signal, evidence, prev)
+      const hasOut = !!evidence && !!boundaryVideo(prev)
+      const review = await reviewVideo(
+        p,
+        { ...rendered, quality },
+        sheet,
+        signal,
+        evidence,
+        hasOut ? prev : undefined,
+        undefined,
+        placement.clipStartSeconds,
+      )
       if (review.observed?.length)
         rendered = {
           ...rendered,
           cues: [...(rendered.cues ?? []).filter((cue) => cue.source !== 'observed'), ...review.observed],
         }
       const missingEvidence =
-        !!(
-          prev?.video &&
-          (prev.videoOutdated ||
-            (prev.takeState && prev.takeState !== 'approved') ||
-            prev.videoSource === 'demo' ||
-            !evidence)
-        ) ||
+        (!!prev?.video && !hasOut) ||
         (!evidence && !!(rendered.cues?.length || (rendered.dubbing && !rendered.dubbing.narration)))
       quality = {
         ...quality,

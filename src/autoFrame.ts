@@ -3,7 +3,7 @@ import { beatPrompt } from './actionBeats.ts'
 import { stagingNotes } from './directorReview.ts'
 import { defaultVideoPrompt } from './skills.ts'
 import { isGroup, videoContext } from './shotDesign.ts'
-import { sharedScene } from './sceneContinuity.ts'
+import { lightGuidance, sharedScene, viewGuidance } from './sceneContinuity.ts'
 import { directionKey, type VideoDirection } from './videoDirector.ts'
 import type { Asset, Project, Shot } from './types.ts'
 
@@ -12,6 +12,8 @@ export function frameDescription(p: Project, shot: Shot, instruction = '', kind:
     beatPrompt(shot, kind === 'first' ? 'start' : 'move', instruction),
     p.ratio + ' 画幅，' + shot.seconds + ' 秒镜头，' + shot.scene,
     shot.videoPrompt?.trim() || defaultVideoPrompt(shot),
+    viewGuidance(shot, instruction),
+    lightGuidance,
     stagingNotes(shot, instruction).frame,
     kind === 'key' &&
       shot.expectation &&
@@ -33,7 +35,7 @@ export function frameReferenceHint(a: Asset, number: number) {
         ? '只将清晰面部用于一位可见的前排成员，其余成员只统一服装与头饰，脸型、五官、年龄和神态各异'
         : '只用清楚的面部匹配此人的眉眼、鼻唇和下颌，保留发型与衣着，不把脸套给其他人'
       : a.kind === 'scene'
-        ? '本地点的全景基准。按本镜机位取景，保持地标、出入口、通道和主光的相对位置，勿镜像或重排布景。局部镜头只画应入画的部分'
+        ? '本地点的全景基准。按本镜机位取景，保持地标、出入口、通道和主光的相对位置，勿镜像或重排布景。局部镜头只画应入画的部分。全景只约束布置，视线接镜按观察者眼位重新构图'
         : '参考道具外观'
   return '图' + number + '（' + [a.name, a.variant].filter(Boolean).join(' · ') + '）' + use + '。'
 }

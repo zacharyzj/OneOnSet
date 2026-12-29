@@ -6,8 +6,8 @@ import { parseDialogue, type DialogueLine } from './voiceTurns.ts'
 import { clipDuration } from './subtitles.ts'
 import { beatPrompt } from './actionBeats.ts'
 import { shotTimeline } from './shotTimeline.ts'
-import { sceneVisits } from './sceneContinuity.ts'
-import { startAt } from './sound.ts'
+import { plannedView, sceneVisits, viewGuidance } from './sceneContinuity.ts'
+import { reviewPlacement } from './cutSelection.ts'
 import { pitchEvidence, validDelivery, type Delivery } from './performance.ts'
 import type { Episode, Project, Provider, Shot } from './types.ts'
 
@@ -101,6 +101,9 @@ function brief(s: Shot, index: number) {
     dialogue,
     description,
     expectation: s.expectation,
+    sightline: viewGuidance(s) || undefined,
+    beatCue: s.beatCue,
+    transition: s.transition,
     voiceDirection: s.voiceDirection,
     intonation: s.intonation,
     seconds,
@@ -248,12 +251,15 @@ export async function auditStoryboard(
       return {
         ...brief(s, start + i),
         scenePlan: visits[start + i].plan,
+        // Keep the actual preceding setup at batch boundaries, even across locations.
+        previousView: i === 0 ? plannedView(episode.shots[start - 1]) : undefined,
         staging: expression || continuity ? { expression, continuity } : undefined,
         soundPlan: planAmbience(episode, start + i).labels,
       }
     })
     const prompt = [
       '执行分镜完成审查。以下只有文字，按原镜号逐镜审查。明确哪些仍需成片验证。每个字段写一句具体短评，疑点为零用空数组。禁止改写镜头。',
+      '按相邻机位和视线目标核对主观镜头的眼高、朝向与遮挡，批次首镜参考 previousView。检查跨镜及镜内移焦、拉远时的光线变化有无依据，分别记下主体本色、整体环境和局部灯光的待核项。',
       '有 scenePlan 时，在 continuity 对照全景布局 layout、同场首镜 first 与上次同场镜 previous 的镜尾计划 previousEnd，检查机位、地标、轴线、进出路线与道具状态。reference 只标记图片是否存在，不能据此声称看过全景。缺图或过期注明待补。反打按机位推算，不按画面左右机械判错。',
       '按各镜 staging 检查表情与动作设计是否可拍，在对应字段给出待验证的具体时刻和部位。尊重原定景别、遮挡和表演，不能将待检项直接写成已发生的画面缺陷。',
       '按 expectation 核对动作结果、拟音和镜尾接续，按 voiceDirection 与 intonation 核对重音、停顿和音调起伏。没有音高或人声证据时标注待听检，不能用台词推断录音。每条有对白时在记录增加 delivery，按动作与台词选 neutral、startled（先惊后急）、urgent、excited、tender、questioning、angry 之一。在 speech 说明语气转折、重读与收尾。表演提示不能写入台词。',
@@ -383,12 +389,16 @@ export async function trackLevel(
   }
 }
 
-export async function soundEvidence(episode: Episode, index: number) {
+export async function soundEvidence(source: Episode, index: number) {
+  const { episode, clipStartSeconds } = reviewPlacement(source, index)
+  return measureSound(episode, index, clipStartSeconds)
+}
+
+async function measureSound(episode: Episode, index: number, start: number) {
   const s = episode.shots[index]
   const duration = clipDuration(s)
   const ambience = activeAmbience(episode, index)
   const music = episode.music
-  const start = startAt(episode.shots, index)
   const [speech, bg, bgm] = await Promise.all([
     s.dubbing && trackLevel(s.dubbing.audio, 1, duration, 0, false, true),
     ambience && trackLevel(ambience.audio, ambience.volume, duration),
@@ -428,20 +438,21 @@ export async function soundEvidence(episode: Episode, index: number) {
       issues.push('背景音电平接近或超过人声，存在遮蔽风险。')
   }
   if (s.ambience && !ambience) issues.push('环境音已过期，导出将忽略。')
-  return { speech, bg, bgm, ambience: ambience?.labels, issues, continuity }
+  return { speech, bg, bgm, ambience: ambience?.labels, issues, continuity, clipStartSeconds: start }
 }
 
 export async function auditSync(
   p: Project,
-  episode: Episode,
+  source: Episode,
   index: number,
   sheet: string | undefined,
   signal: AbortSignal,
   tracking?: { samples: number; receive: (value: unknown) => void },
 ): Promise<Audit> {
+  const { episode, clipStartSeconds } = reviewPlacement(source, index)
   const s = episode.shots[index]
   const provider = p.agents.director
-  const audio = await soundEvidence(episode, index)
+  const audio = await measureSound(episode, index, clipStartSeconds)
   signal.throwIfAborted()
   const timing = s.dubbing?.dialogue?.turns.map(({ name, start, end, text, offscreen }) => ({
     name,
@@ -497,6 +508,7 @@ export async function auditSync(
       : '',
     JSON.stringify({
       ...brief(s, index),
+      clipStartSeconds,
       scenePlan: sceneVisits(p, episode)[index].plan,
       adjacentPlans: {
         before: episode.shots[index - 1]?.expectation,

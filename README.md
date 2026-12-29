@@ -34,7 +34,11 @@ v0.5.30 支持在同一项目里同时打开多个分镜和形象设计窗口。
    - **Gemini CLI**：写入 `~/.gemini/settings.json`（`mcpServers.muxu`），或执行面板提供的 `gemini mcp add --scope user ...` 命令，Skill 安装至 `~/.gemini/skills/muxu-director/SKILL.md`。
    - 从源码目录也可运行 `npm run mcp:install -- --client all`（或指定 `codex` / `gemini` / `antigravity`）一键同步配置与 Skill。升级 EXE 后可重新点击「更新配置与 Skill」同步启动路径。
 3. 先让 Agent 调用 `get_studio_status`、`list_projects` 和 `plan_episode` 核对服务与制片计划。若本机 ComfyUI / MiniMax H3 未启动或崩溃中断，Agent 可直接调用 `start_local_service` 拉起服务，并用 `cancel_pending_video` 安全放行崩溃遗留的待找回镜头（已完成渲染绝不误删）。微调工程或单镜参数可用 `update_project` / `update_shot`，整集补缺用 `auto_direct`。工具使用从 1 开始的集号和镜号。
-4. 保持幕序运行，实时导出时保持窗口可见。任务随工程保存，关闭外部 Agent 不影响已提交任务。暂停在完成项保存后生效。工作室重启后需继续任务。网络重试复用原 requestId 和参数。成片在 `%LOCALAPPDATA%\MuxuStudio\Automation\Exports`，具体以任务记录为准。
+4. 按时间审片用只读工具 `inspect_timeline`。例如查第一集 01:11，传 `{"projectId":"工程ID","episode":1,"atMs":71000}`。可用 `shot` 代替 `atMs`，省略两项时查整集。返回命中镜、镜内偏移、相邻镜和同场回访。剪辑时间 `durationMs` 按整集导出选片累计，生成计划见 `plannedMs`。区间含起点、不含终点。缺实测时长的镜号列在 `plannedOnly`。有音频分析计划时另列节拍和歌词起点，`cutMinusAudioMs` 正值表示剪辑比音频长。查询不解码文件，不校验歌词演唱时间。
+5. 比色或检查视角时可在查询中加 `referenceMs`。例如用 `atMs: 43400` 对照 `referenceMs: 38000`，按返回的镜号和镜内偏移找到两帧。同一镜内的两次查询保留各自偏移。文字资料只用于定位，色调和视线需看画面确认。
+6. 保持幕序运行，实时导出时保持窗口可见。任务随工程保存，关闭外部 Agent 不影响已提交任务。暂停在完成项保存后生效。工作室重启后需继续任务。网络重试复用原 requestId 和参数。成片在 `%LOCALAPPDATA%\MuxuStudio\Automation\Exports`，具体以任务记录为准。
+
+导入合并过的剪辑后，用 `shot` 操作工程，用 `sourceShots` 回查原分镜。局部返修可用 [音乐短片复盘与分层检查](docs/music-video-review.md) 中的离线命令核对前后景运动、原镜头复用、音轨和改动范围。
 
 制作期间可以切换「剧本」「资产」「分镜」「剪辑」页签。在「分镜」点「查看分镜」可逐镜预览。在「剪辑」选择分集后，可点「连播已生成镜头」跳过还没有视频的镜头。手动切换后，后续批量任务不会切走当前画面。需要编辑时，请在「查看制作队列」中暂停本项目的 Agent 任务，或等待制作完成。
 

@@ -115,6 +115,100 @@ test('未启用不提供数据，限制项目范围、写入、覆盖和联网�
   assert.equal(ledgers.size, 0)
 })
 
+test('只读时间查询按实际剪辑定位，切点不重复计入，保留邻镜和跨场回访', async () => {
+  const { a, b, queue, ledgers } = setup(async () => assert.fail('不应执行'))
+  queue.configure({ ...disabledAccess, scope: a.id })
+  const args = { projectId: a.id, episode: 1 }
+  const ep = a.episodes[0]
+  const [first, second] = ep.shots
+  ep.shots.push({ ...first, id: 'return' }, { ...second, id: 'fourth' })
+  first.processed = {
+    seconds: 1.625,
+    fps: 24,
+    width: 1080,
+    height: 1920,
+    video: first.video!,
+    upscale: true,
+    interpolate: false,
+    deflicker: false,
+  }
+  second.takeState = 'rejected'
+  second.lastApproved = {
+    video: second.video,
+    quality: { width: 432, height: 768, duration: 2, samples: 12, warnings: [] },
+  }
+  a.audioPlan = {
+    fileName: 'track.wav',
+    duration: 10,
+    beats: [],
+    bpm: 90,
+    beatInterval: 0.67,
+    mood: '',
+    sections: [],
+    timedLyrics: [{ start: 1.625, end: 2, text: '不要返回原词' }],
+    hits: [{ time: 1.625, kind: 'accent', strength: 1 }],
+  }
+  const before = JSON.stringify(a)
+  const inspect = async (extra: object) =>
+    (await queue.call('inspect_timeline', { ...args, ...extra })) as ReturnType<
+      typeof import('../src/automationTimeline.ts').inspectTimeline
+    >
+  const data = await inspect({ atMs: 1625 })
+  assert.equal(data.plannedMs, 12000)
+  assert.equal(data.durationMs, 9625)
+  assert.equal(data.audioPlan?.cutMinusAudioMs, -375)
+  assert.equal(data.focus, 2)
+  assert.equal(data.offsetMs, 0)
+  assert.equal(data.items.length, 3)
+  assert.equal(data.items[0].nextInScene, 3)
+  assert.equal(data.items[2].previousInScene, 1)
+  assert.deepEqual(data.items[0].hits, [])
+  assert.deepEqual(data.items[1].lyricStarts, [{ line: 1, atMs: 1625 }])
+  assert.deepEqual(data.items[1].hits, [{ kind: 'accent', atMs: 1625 }])
+  assert.equal(data.items[1].lastApproved, true)
+  assert.equal(data.items[1].startFrame, 39)
+  assert.deepEqual(data.plannedOnly, [3, 4])
+  assert.doesNotMatch(JSON.stringify(data), /data:image|private source material|不要返回原词/)
+  assert.equal((await inspect({ atMs: 0 })).focus, 1)
+  assert.equal((await inspect({ atMs: 1624 })).focus, 1)
+  assert.equal((await inspect({ shot: 4 })).items[1].startMs, 6625)
+  const pair = await inspect({ atMs: 7200, referenceMs: 0 })
+  assert.deepEqual(pair.reference, { shot: 1, atMs: 0, offsetMs: 0 })
+  assert.deepEqual(pair.items.map((s) => s.shot), [1, 3, 4])
+  assert.equal(pair.items[0].camera, first.camera)
+  assert.equal(pair.items[0].visualPlan, first.description)
+  const same = await inspect({ atMs: 2600, referenceMs: 2000 })
+  assert.equal(same.focus, same.reference?.shot)
+  assert.equal(same.offsetMs, 975)
+  assert.equal(same.reference?.offsetMs, 375)
+  assert.equal(same.items.length, 3)
+  await assert.rejects(inspect({ shot: 1, referenceMs: 9625 }))
+  await assert.rejects(inspect({ atMs: 9625 }))
+  await assert.rejects(inspect({ projectId: b.id }))
+  await assert.rejects(inspect({ shot: 9 }))
+  assert.equal(JSON.stringify(a), before)
+  assert.equal(queue.jobs.length + ledgers.size, 0)
+})
+
+test('24 fps 短镜累计后再舍入，切点连续且总帧数不漂移', async () => {
+  const { a, queue } = setup()
+  const ep = a.episodes[0]
+  ep.shots = Array.from({ length: 24 }, (_, i) => ({
+    ...ep.shots[0],
+    id: String(i),
+    quality: { width: 720, height: 1280, duration: 25 / 24, samples: 12, warnings: [] },
+  }))
+  const data = (await queue.call('inspect_timeline', { projectId: a.id, episode: 1 })) as ReturnType<
+    typeof import('../src/automationTimeline.ts').inspectTimeline
+  >
+  assert.equal(data.durationMs, 25000)
+  assert.equal(data.items.at(-1)?.endFrame, 600)
+  for (const [i, item] of data.items.entries()) {
+    assert.equal(item.startMs, i ? data.items[i - 1].endMs : 0)
+    assert.equal(item.startFrame, 25 * i)
+  }
+})
+
 test('仅新工程模式只共享通过 MCP 创建的项目，重复创建不复制项目，重启仍能定位', async () => {
   const { queue, host, projects } = setup()
   queue.configure({ ...write, scope: 'new' })

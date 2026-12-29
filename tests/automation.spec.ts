@@ -32,7 +32,7 @@ async function connect(config: Config) {
   })
   send({ method: 'notifications/initialized' })
   const { tools } = await request('tools/list', {})
-  expect(tools).toHaveLength(25)
+  expect(tools).toHaveLength(26)
   return {
     async call(name: string, args: object = {}) {
       const reply = await request('tools/call', { name, arguments: args })
@@ -97,6 +97,7 @@ test('MCP 实际连接桌面工程，权限隔离、暂停、重启、接续制�
     expect((await bridge.call('create_project', input)).projectId).toBe(project.projectId)
     const target = { projectId: project.projectId, episode: 1 }
     const plan = await bridge.call('plan_episode', target)
+    expect((await bridge.call('inspect_timeline', target)).shotCount).toBe(0)
     expect(plan.steps.map((s: { action: string }) => s.action)).toEqual([
       'generate_script',
       'generate_assets',

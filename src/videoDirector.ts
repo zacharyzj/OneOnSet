@@ -1,7 +1,7 @@
 import { api, message } from './api.ts'
 import { actionBeats } from './actionBeats.ts'
 import { stagingNotes } from './directorReview.ts'
-import { scenePlan } from './sceneContinuity.ts'
+import { lightGuidance, plannedView, scenePlan, viewGuidance } from './sceneContinuity.ts'
 import { simpleSceneRules, simpleScenesEnabled } from './simpleScenes.ts'
 import type { Asset, Project, Provider, Shot } from './types.ts'
 
@@ -35,20 +35,22 @@ const sprintMotion =
 // episode text, project memory, reference files or previous generations.
 // Only send the neighbouring stage directions, never the other shots'
 // dialogue, reference frames, image prompts or local media.
-function neighbouringBeats(p: Project, shot: Shot) {
+function neighbouringBeats(p: Project, shot: Shot, sightline?: string) {
   const shots = p.episodes?.find((e) => e.shots?.some((s) => s.id === shot.id))?.shots
   if (!shots) return
   const i = shots.findIndex((s) => s.id === shot.id)
   const before = shots[i - 1]?.expectation
   const after = shots[i + 1]?.expectation
-  if (!before && !after) return
-  return { before, after }
+  const previousView = sightline ? plannedView(shots[i - 1]) : undefined
+  if (!before && !after && !previousView) return
+  return { before, after, previousView }
 }
 import { voiceStages } from './voiceDirection.ts'
 import { shotTimeline } from './shotTimeline.ts'
 function brief(p: Project, shot: Shot, designs: Asset[], instruction: string) {
   const custom = shot.videoPrompt?.trim()
   const location = scenePlan(p, shot)
+  const sightline = viewGuidance(shot, instruction) || undefined
   const { frame, motion } = stagingNotes(shot, instruction)
   return {
     ratio: p.ratio,
@@ -57,7 +59,8 @@ function brief(p: Project, shot: Shot, designs: Asset[], instruction: string) {
     sharedSet: location ? { previousEnd: location.previousEnd } : undefined,
     characters: shot.characters,
     ...(custom ? { videoPrompt: custom } : { description: shot.description, camera: shot.camera }),
-    adjacent: neighbouringBeats(p, shot),
+    adjacent: neighbouringBeats(p, shot, sightline),
+    sightline,
     dialogue: shot.dialogue,
     expectation: shot.expectation,
     ...(shot.beatCue ? { beatCue: shot.beatCue } : {}),
@@ -94,6 +97,7 @@ export function directionKey(p: Project, shot: Shot, designs: Asset[], instructi
 
 const rules = `你是短剧单镜导演。为同一个连续镜头写剧情首帧构图和视频动作提示词。
 sharedSet 表示同一地点多次使用。按 designs 的场景全景布局写出本机位可见地标、主体与地标的位置关系和运动路线。previousEnd 仅作上次同场的收尾参考，承接状态，不重演动作。反打按新视角推算，固定布景不得镜像、换位或随人漂移，不为特写增添画外物件。
+有 sightline 时按本镜要求和 adjacent.previousView 的观察者位置确定眼高、朝向、门窗内外与前景遮挡，分清移焦与移机。主观镜头不沿用全景参考的拍摄位置。保持指定基准色、主体明暗分区和局部光源范围，只有明确的时间或光线事件才改变基调。
 严格返回一个 JSON 对象 {"frame":"...","motion":"..."}，仅这两个非空字符串，不要 Markdown 或解释。
 两个字段分别用简洁、具体、可直接执行的英文电影指令，保留中文人名，分别控制在约 100 和 80 个英文词内。
 只拍资料中能看见的本镜内容。忠于原文，优先落实本次 instruction 与 videoPrompt。设计资料只用于匹配造型与环境，不添加其他人物、回忆、闪回或剧情。对白只体现口型和情绪，画外音不增加出镜者。内心活动与独白仅由眼神、耳朵和姿态表演，嘴巴保持自然闭合。对白按说话节奏分配开闭口，短叫只做一次张口，持续惊叫时明确下颌下落、元音持续张口和尾音收口，不能把上镜闭口姿态保持到发声段。无字幕、水印、拼图或设定图。
@@ -136,6 +140,8 @@ function localDirection(input: ReturnType<typeof brief>, simple: boolean, gallop
   const frame = [
     ...shot,
     ratio + ' 单幅剧情首帧，按起始机位和景别构图，捕捉动作进行中的瞬间，沿运动方向留出空间',
+    input.sightline,
+    lightGuidance,
     group && '保留所有出镜者的站位和前后层次，各人脸型、神态有别',
     input.staging?.frame,
     walking && '支撑脚踩实地面，另一脚正迈出，肩胯随重心转动',
@@ -150,6 +156,8 @@ function localDirection(input: ReturnType<typeof brief>, simple: boolean, gallop
     input.voiceDirection,
     input.intonation && '音调' + input.intonation,
     seconds + ' 秒，延续首帧，保持一镜一动作，主体与背景的空间关系连贯',
+    input.sightline,
+    lightGuidance,
     input.sharedSet && '沿既定轴线和通道运动，地标相对位置不变，门窗与陈设不得镜像或漂移',
     walking && '连续交替迈步，脚掌接地、承重、蹬离，重心前移，负重与衣摆自然随动，不滑步',
     walking &&

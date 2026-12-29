@@ -5,10 +5,23 @@ import { workflowActions } from '../src/automationTypes.ts'
 import { mcpTools, validateCall } from './mcp-tools.ts'
 
 const job = { projectId: 'p-001', episode: 1, requestId: 'episode01:v1' }
+test('剪辑时间工具只读，支持零毫秒，拒绝范围外、歧义和写入参数', () => {
+  const spec = mcpTools.find((t) => t.name === 'inspect_timeline')!
+  assert.equal(spec.annotations.readOnlyHint, true)
+  assert.equal(spec.annotations.openWorldHint, false)
+  const args = { projectId: job.projectId, episode: 1 }
+  const inspect = (extra: object) => validateCall(spec.name, { ...args, ...extra })
+  assert.deepEqual(inspect({ atMs: 0 }), { ...args, atMs: 0 })
+  assert.deepEqual(inspect({ atMs: 43400, referenceMs: 38000 }), { ...args, atMs: 43400, referenceMs: 38000 })
+  assert.throws(() => inspect({ referenceMs: 0 }))
+  assert.throws(() => inspect({ shot: 1, referenceMs: -1 }))
+  for (const extra of [{ atMs: -1 }, { atMs: 0.1 }, { atMs: 0, shot: 1 }, { overwrite: true }])
+    assert.throws(() => inspect(extra))
+})
 test('every workflow action advertises and enforces its mandatory arguments', () => {
   const names = new Set(mcpTools.map((t) => t.name))
   assert.equal(names.size, mcpTools.length)
-  assert.equal(names.size, 25)
+  assert.equal(names.size, 26)
   for (const action of workflowActions) {
     const schema = mcpTools.find((tool) => tool.name === action)!.inputSchema
     assert.equal(schema.additionalProperties, false)

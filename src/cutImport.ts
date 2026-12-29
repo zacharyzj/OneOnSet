@@ -10,6 +10,7 @@ import type { Project } from './types.ts'
 // MUXUCUT1 stores one local Wan edit. Each binary part follows the previous
 // part, with no paths, URLs or compression. IDs and agent settings stay local.
 const mb = 1024 * 1024
+const maxClips = 240
 const invalid = '成片工程格式不正确或文件不完整。'
 function check(ok: unknown): asserts ok {
   if (!ok) throw Error(invalid)
@@ -89,7 +90,7 @@ export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'ag
   check(style && ratios.includes(ratio))
   const clips = meta.shots
   const assets = meta.assets
-  check(Array.isArray(clips) && clips.length <= 240 && Array.isArray(assets) && assets.length <= 500)
+  check(Array.isArray(clips) && clips.length <= maxClips && Array.isArray(assets) && assets.length <= 500)
   const project = makeProject({
     title: str(meta.title) + ' · 成片',
     prompt: '',
@@ -121,10 +122,25 @@ export async function readCut(file: Blob, defaults: Pick<Project, 'agents' | 'ag
   const ep = project.episodes[0]
   ep.shots = parseImportedShots(clips, project.shotLength)
   ep.shotSource = ep.body
-  ep.subtitles = { enabled: true, shots: {} }
+  // Older cuts omit this setting. Keep their default and remap only the
+  // validated per-clip cues below, never a foreign shot-ID map.
+  const settings = meta.subtitles
+  const disabled =
+    settings && typeof settings === 'object' && 'enabled' in settings && settings.enabled === false
+  ep.subtitles = { enabled: !disabled, shots: {} }
   const cast = new Map<string, string>()
   for (const [i, shot] of ep.shots.entries()) {
     const clip = row(clips[i])
+    // Optional provenance only. Source numbers may exceed the number of
+    // clips after assembly. Avoid inventing a partial map from invalid data.
+    const sources = clip.sourceShots
+    if (
+      Array.isArray(sources) &&
+      sources.length > 0 &&
+      sources.length <= maxClips &&
+      sources.every((n) => Number.isSafeInteger(n) && n > 0)
+    )
+      shot.sourceShots = sources
     shot.firstFrame = await png(clip.frame)
     shot.video = await part(clip.raw, 'video/mp4')
     shot.videoSource = 'comfyui'

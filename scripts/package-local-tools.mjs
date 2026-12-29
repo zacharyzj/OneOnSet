@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,6 +38,7 @@ for (const name of [
 }
 const manifest = { name: 'jimeng-studio', type: 'module', version, scripts }
 const files = new Map([['package.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n')]])
+const notes = `docs/releases/v${version}.md`
 for (const name of [
   'scripts/setup-comfy.mjs',
   'scripts/comfy-gguf.mjs',
@@ -60,6 +62,10 @@ for (const name of [
   'scripts/keep_faces.py',
   'scripts/keep_tracking.py',
   'scripts/keep_setup.py',
+  'scripts/review_cut.py',
+  'tests/review_cut_test.py',
+  'docs/music-video-review.md',
+  ...(existsSync(join(root, notes)) ? [notes] : []),
   'docs/qwen-tts.md',
   'docs/kokoro.md',
   'docs/musetalk.md',

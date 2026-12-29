@@ -23,6 +23,18 @@ const fields = {
   requestId: { ...id, description: '新操作用新 ID。重试相同操作须沿用原 ID 及参数，避免重复生成。' },
   episode: { ...positive, description: '集数，从 1 开始。' },
   shot: { ...positive, description: '该集内的镜头序号，从 1 开始，需同时指定 episode。' },
+  atMs: {
+    type: 'integer',
+    minimum: 0,
+    maximum: Number.MAX_SAFE_INTEGER,
+    description: '从本集开头算起的整数毫秒。切点归入下一镜，与 shot 二选一。',
+  },
+  referenceMs: {
+    type: 'integer',
+    minimum: 0,
+    maximum: Number.MAX_SAFE_INTEGER,
+    description: '同集比色或视角参考时刻，整数毫秒。需同时指定 atMs 或 shot。返回镜头资料，不抽帧。',
+  },
   episodes: { ...positive, maximum: 30, description: '工程总集数。' },
   episodeMinutes: {
     type: 'number',
@@ -89,9 +101,16 @@ const individual: Record<string, Definition> = {
     readOnly: true,
   },
   plan_episode: {
-    description: '预览制作计划，不执行生成。',
+    description: '预览制作计划，不执行生成。currentSeconds 为计划生成时长，剪辑时间请用 inspect_timeline。',
     required: ['projectId', 'episode'],
     optional: ['shot'],
+    readOnly: true,
+  },
+  inspect_timeline: {
+    description:
+      '按整集导出选片读取剪辑时间、踩点、前后镜和同场回访。用 atMs 或 shot 定位，可加 referenceMs 对照构图和色调计划。未解码成片或听校歌词。',
+    required: ['projectId', 'episode'],
+    optional: ['atMs', 'shot', 'referenceMs'],
     readOnly: true,
   },
   list_jobs: { description: '查询制作任务列表，可限定工程。', optional: ['projectId'], readOnly: true },
@@ -234,6 +253,9 @@ export function validateCall(name: string, args: unknown): Record<string, unknow
     if (!matches(spec.properties[key], value)) throw Error('参数 ' + key + ' 不符合工具定义。')
   }
   const values = args as Record<string, unknown>
+  if (values.atMs !== undefined && values.shot !== undefined) throw Error('atMs 与 shot 不能同时指定。')
+  if (values.referenceMs !== undefined && values.atMs === undefined && values.shot === undefined)
+    throw Error('指定 referenceMs 时请同时传入 atMs 或 shot。')
   if (values.shot && !values.episode) throw Error('指定 shot 时请同时指定 episode。')
   if (name === 'auto_direct' && values.shot && values.subtitles !== undefined)
     throw Error('单镜自动制作不导出整集，请省略 subtitles。')

@@ -3,6 +3,43 @@ import type { Asset, Episode, Project, Shot } from './types.ts'
 
 type Visit = { asset?: Asset; shared: boolean; first: number; previous?: number; previousEnd?: string }
 
+// Optical focus can move through a surface while the physical camera stays put.
+// Keep explicit reverse angles, changes of side and custom reshoots authoritative.
+export function viewGuidance(shot: Shot, instruction = '') {
+  const visual = shot.videoPrompt?.trim() || [shot.camera, shot.description].join(' ')
+  const alternate = /取消主观|不要主观|改为客观|反打|过肩|穿过玻璃|穿窗而入|穿过窗户|进入室内|跨过门槛|(?:改为|切到|换到|转为)室内/
+  const positive = (s: string) =>
+    s.replace(/(?:不要|禁止|不得|避免|不|勿)(?:让镜头|再)?(?:反打|过肩|穿过玻璃|穿窗而入|穿过窗户|进入室内|切到室内|跨过门槛)/g, '')
+  const request = positive(instruction)
+  if (alternate.test(request)) return
+  const source = positive(visual)
+  const s = alternate.test(source) ? request : request + ' ' + source
+  const pov = /主观(?:镜头|机位|视角|视点)|第一人称(?:视角|镜头|机位)|第一视角|视线匹配|眼中所见|\bPOV\b/i.test(s)
+  const glass = /隔(?:着)?(?:玻璃|窗)|透过(?:玻璃|窗)|窗[内外].{0,10}(?:看|望|移焦)|窗边.{0,8}移焦/.test(s)
+  if (!pov && !glass) return
+  return [
+    pov && '仅在主观段从观察者所在一侧、实际眼高沿视线取景，观察者本人不入镜。若先拍观察者再切主观，保留切换前的出镜和视线动作',
+    glass && '隔窗时保持镜头在起始侧，移焦只改变清晰平面，近处窗沿或反光与远处目标保持正确遮挡关系',
+  ].filter(Boolean).join('。')
+}
+
+export const lightGuidance =
+  '延续当前时段的环境基调和主体本色，局部灯火只染亮近处。按剧情改变光线，避免随景别或运镜自行变色。'
+
+// An imported cut can repeat its camera direction verbatim in the video
+// prompt. Only carry that stage direction, never another shot's prompt.
+export function plannedCamera(s: Shot) {
+  const prompt = s.videoPrompt?.trim()
+  if (!prompt) return s.camera
+  const camera = s.camera.trim()
+  if (camera && prompt.split(/[。\n]/).some((line) => line.trim() === camera)) return camera
+}
+
+export function plannedView(s: Shot | undefined) {
+  if (!s) return
+  return { scene: s.scene, camera: plannedCamera(s), expectation: s.expectation }
+}
+
 // The location is shared across episodes. Carry blocking forward only within
 // the episode, since another episode may begin at a different point in time.
 function indexVisits(p: Project, draft?: Episode) {

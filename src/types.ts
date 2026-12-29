@@ -68,6 +68,8 @@ export type Shot = {
   pendingRun?: import('./localTake.ts').RenderRun
   alternative?: Partial<Shot>
   sourceTake?: string
+  // Source numbers on the imported cut. A clip can combine several shots.
+  sourceShots?: number[]
   expectation?: string
   transition?: string
   beatCue?: string
