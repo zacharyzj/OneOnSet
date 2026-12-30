@@ -23,6 +23,8 @@
     "local:latentsync": "node scripts/setup-local.mjs latentsync",
     "local:music": "node scripts/setup-local.mjs music",
     "local:postprocess": "node scripts/setup-postprocess.mjs",
+    "local:tensorrt": "node scripts/setup-acceleration.mjs tensorrt",
+    "local:sdcpp": "node scripts/setup-acceleration.mjs sdcpp",
     "local:keep": "node scripts/setup-keep.mjs",
     "local:link": "node scripts/link-local.mjs",
     "package:tools": "node scripts/package-local-tools.mjs",

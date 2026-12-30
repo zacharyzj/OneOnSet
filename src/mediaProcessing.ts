@@ -29,7 +29,7 @@ export async function processVideo(
 ): Promise<ProcessedShot> {
   const params = postSettings(settings)
   const data = { kind: 'postprocess', ...params, video: await asVideoData(input) }
-  const { video, width, height, fps, seconds, faceReport } = await api<PostVideo<string>>(
+  const { video, width, height, fps, seconds, faceReport, backend } = await api<PostVideo<string>>(
     'sound',
     data,
     signal,
@@ -44,6 +44,7 @@ export async function processVideo(
     fps,
     seconds,
     ...(params.restoreFaces && faceReport ? { faceReport } : {}),
+    ...((backend==='native'||backend==='tensorrt'||backend==='fallback')&&{backend}),
   }
 }
 

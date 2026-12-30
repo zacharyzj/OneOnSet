@@ -41,6 +41,10 @@ class JobError(Exception):
     pass
 
 
+class EngineError(Exception):
+    pass
+
+
 def verified(path, name):
     _, size, sha256, _ = WEIGHTS[name]
     if path.is_file() and path.stat().st_size == size:
@@ -105,7 +109,13 @@ def status():
         detail += f"缺少{missing}，请运行 npm run local:postprocess。"
     if not state["restoreFaces"]:
         detail += "如需 KEEP 修脸，请运行 npm run local:keep。"
-    return dict(state, ready=bool(ready), detail=detail)
+    # Older and CPU-only toolkits need no TensorRT dependency.
+    try:
+        from trt_post import plans
+        acceleration = plans()
+    except Exception:
+        acceleration = []
+    return dict(state, ready=bool(ready), detail=detail, tensorrt=acceleration)
 
 
 def job_path(value, extensions):
@@ -144,6 +154,13 @@ def read_request():
         raise JobError(KEEP_MISSING)
     if any(not state[k] for k in enabled):
         raise JobError(state["detail"])
+    if req.get("backend") == "tensorrt":
+        selected = enabled & WEIGHTS.keys()
+        if not selected or not selected.issubset(state.get("tensorrt", [])):
+            raise EngineError()
+        return src, dst, enabled, strength, "tensorrt"
+    if "backend" in req:
+        raise JobError("后处理引擎无效。")
     return src, dst, enabled, strength
 
 
@@ -170,6 +187,10 @@ def main():
     except Exception as exc:
         if os.environ.get("MUXU_POSTPROCESS_DEBUG") == "1":
             traceback.print_exc(file=sys.stderr)
+        if isinstance(exc, EngineError):
+            # Restart in a clean interpreter after a driver or memory error.
+            emit(ok=False, retryNative=True, detail="TensorRT 处理失败。")
+            return 1
         if isinstance(exc, JobError):
             detail = str(exc)
         elif args.mode == "setup":
@@ -304,7 +325,15 @@ def restored_frames(source, w, h):
         yield frame.reformat(format="yuv420p", dst_colorspace="ITU709")
 
 
-def render(src, picture, output, enabled, metadata):
+def accelerated_frames(source, enabled):
+    try:
+        from trt_post import frames
+        yield from frames(source, enabled)
+    except Exception as exc:
+        raise EngineError() from exc
+
+
+def render(src, picture, output, enabled, metadata, backend=None):
     import av
 
     w, h, fps, offset = metadata
@@ -332,7 +361,10 @@ def render(src, picture, output, enabled, metadata):
             audio = target.add_stream("aac", rate=48000, layout="mono" if channels == 1 else "stereo")
             audio.bit_rate = 192000
         if process:
-            frames = native_frames(source, enabled) if native else restored_frames(source, w, h)
+            if backend == "tensorrt":
+                frames = accelerated_frames(source, enabled)
+            else:
+                frames = native_frames(source, enabled) if native else restored_frames(source, w, h)
             for frame in frames:
                 if count >= fps * 60.1:
                     raise JobError("每个待处理镜头最长 60 秒。")
@@ -375,7 +407,7 @@ def restore(src, dst, strength):
     return {k: report[k] for k in fields}
 
 
-def enhance(src, dst, enabled, strength=0.6):
+def enhance(src, dst, enabled, strength=0.6, backend=None):
     metadata = info(src)
     dst.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dst.parent) as temp:
@@ -411,7 +443,9 @@ def enhance(src, dst, enabled, strength=0.6):
             else:
                 stabilize_video(picture, stable)
             picture = stable
-        result = render(src, picture, output, enabled, metadata)
+        result = render(src, picture, output, enabled, metadata, backend)
+        if backend == "tensorrt":
+            result["backend"] = backend
         if report is not None:
             result["faceReport"] = report
         output.rename(dst)

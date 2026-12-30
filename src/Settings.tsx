@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { OpenListSettings } from './OpenListControl.tsx'
+import { LocalAcceleration } from './LocalAcceleration.tsx'
 import { CheckCircle2, ChevronDown, CircleDashed, KeyRound, LogIn, RefreshCw } from 'lucide-react'
 import { api, type ApiSection, type Connections, loginPending, message } from './api.ts'
 import { Modal } from './ui.tsx'
@@ -77,6 +78,7 @@ export function Settings({ connections, refresh, close, section }: Props) {
   const [note, setNote] = useState('')
   const comfy = connections?.media?.comfyui
   const [performance, setPerformance] = useState<ComfyPreferences>({})
+  const [acceleration,setAcceleration] = useState<ComfyPreferences>({})
   const profile = performance.comfyProfile ?? connections?.comfyProfile ?? defaultComfyProfile
   const attention = performance.wanAttention ?? connections?.wanAttention ?? 'auto'
   const active = comfy?.managed
@@ -97,7 +99,7 @@ export function Settings({ connections, refresh, close, section }: Props) {
     let validating: ApiSection | undefined
     try {
       if (action === 'save') {
-        const changes: Record<string, unknown> = { ...models, ...performance }
+        const changes: Record<string, unknown> = { ...models, ...performance, ...acceleration }
         if (imageDraft !== undefined) {
           validating = 'imageApi'
           Object.assign(changes, imageApiChanges(imageDraft))
@@ -382,6 +384,7 @@ export function Settings({ connections, refresh, close, section }: Props) {
             <small>仅对单次文本请求生效。逐集审阅时，每集独立计时。</small>
           </section>
           <OpenListSettings />
+          {connections?.workers&&<LocalAcceleration connections={connections} changes={acceleration} update={setAcceleration} refresh={refresh}/>}
           <section className="local-media-service" aria-label="本机 ComfyUI">
             <div className="row spread wrap">
               <strong>ComfyUI 本机</strong>

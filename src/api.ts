@@ -8,6 +8,7 @@ import { isTextCLI, type ComfyStatus, type ModelOption, type Provider, type Text
 type Providers = Awaited<ReturnType<typeof status>>
 export type ApiSection = 'imageApi' | 'videoApi'
 export type Connections = ComfyPreferences & {
+  acceleration?: {sdcpp:{ready:boolean;detail:string};tensorrt:string;last?:string}
   workers?: ReturnType<typeof import('../server/local-render.ts').localWorkerStatus>
   desktop?: boolean
   automation?: boolean

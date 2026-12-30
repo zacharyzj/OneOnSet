@@ -118,6 +118,9 @@ const effectNames = { restoreFaces: 'KEEP 修脸', deflicker: '减闪', upscale:
 const missingKeep = 'KEEP 修脸未就绪，请在组件目录运行 npm run local:keep，或取消勾选。'
 type WorkerResult = Partial<Record<(typeof effects)[number], boolean>> & {
   resident?: number
+  tensorrt?:string[]
+  retryNative?:boolean
+  backend?:'tensorrt'|'native'|'fallback'
   faceReport?: FaceReport
   timing?: import('../src/sound.ts').TimingReport
   ready?: boolean
@@ -206,6 +209,8 @@ function invoke(kind: Worker, mode: 'status' | 'run' | 'align', data: object, si
       } catch {}
       if (mode === 'status' && typeof result?.ready === 'boolean') return resolve(result)
       if (code === 0 && result?.ok === true) return resolve(result)
+      if(kind==='postprocess'&&mode==='run'&&'backend' in data&&data.backend==='tensorrt'&&
+        (result?.retryNative===true||!result))return resolve({retryNative:true})
       reject(failure(kind,mode,data,typeof result?.detail === 'string' ? result.detail : ''))
     })
     child.stdin.end(JSON.stringify(data))
@@ -254,6 +259,7 @@ export async function soundStatus() {
               deflicker: status?.deflicker === true,
               upscale: status?.upscale === true,
               interpolate: status?.interpolate === true,
+              ...(Array.isArray(status?.tensorrt)&&{tensorrt:status.tensorrt.filter(x=>x==='interpolate'||x==='upscale')}),
             },
           ]
         }
@@ -324,7 +330,7 @@ function referenceWav(data: unknown) {
 
 function postprocessedClip(
   video: string,
-  { width, height, seconds, fps, faceReport }: WorkerResult,
+  { width, height, seconds, fps, faceReport, backend }: WorkerResult,
   keep: boolean,
 ) {
   if (
@@ -342,7 +348,7 @@ function postprocessedClip(
     !(seconds > 0 && seconds <= 60.1)
   )
     throw Error('本机后期未返回有效的分辨率、帧率或时长。')
-  const clip = { video, width, height, seconds, fps }
+  const clip = { video, width, height, seconds, fps,...((backend==='native'||backend==='tensorrt'||backend==='fallback')&&{backend}) }
   if (!keep) return clip
   if (
     !faceReport ||
@@ -625,7 +631,18 @@ export async function soundRequest(data: Record<string, unknown>, signal: AbortS
       const output = join(job, video ? 'output.mp4' : 'output.wav')
       // CPU-only speech and deflickering do not need ComfyUI to unload its models.
       if(!cpuOnly) await Promise.all([releaseManagedH3(), releaseManagedModels()])
-      const result = await execute({ ...args, output })
+      const acceleration=kind==='postprocess'&&(args.interpolate||args.upscale)
+      const trt=acceleration&&preferences.postBackend!=='native'&&Array.isArray(state.tensorrt)&&
+        (!args.interpolate||state.tensorrt.includes('interpolate'))&&(!args.upscale||state.tensorrt.includes('upscale'))
+      let result = await execute({ ...args, output,...(trt&&{backend:'tensorrt'}) })
+      if(trt&&result.retryNative===true){
+        deadline.throwIfAborted()
+        if(fs.existsSync(output))throw Error('后期组件意外写入了文件，为保护结果未重试。')
+        result=await invoke(worker,'run',{...args,output},deadline)
+        result.backend='fallback'
+      }else if(acceleration&&!trt&&(preferences.postBackend==='tensorrt'||Array.isArray(state.tensorrt))){
+        result.backend=preferences.postBackend==='tensorrt'?'fallback':'native'
+      }
       if (kind === 'timing') {
         if (
           !result.timing ||

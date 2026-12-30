@@ -16,6 +16,19 @@
   min-height: 30px;
   padding: 6px 10px;
 }
+.local-acceleration .reuse-workers {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.local-acceleration input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.local-acceleration small { overflow-wrap: anywhere; }
 .comfy-preferences {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));

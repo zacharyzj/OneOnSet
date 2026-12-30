@@ -62,7 +62,8 @@ def export(kind, target, torch):
     # No graph breaks, compilation caches or dynamo data are installed into ComfyUI.
     axes = {name: {2: "height", 3: "width"} for name in channels if name != "divisor"}
     axes["frame"] = {2: "out_h", 3: "out_w"}
-    args = tuple(example(torch, kind, 128, 192, "cpu").values())
+    h,w=(20,24) if kind=='upscale' else (64,64)
+    args = tuple(example(torch, kind, h,w, "cpu").values())
 
     def lerp(g, a, b, weight):
         return g.op("Add", a, g.op("Mul", weight, g.op("Sub", b, a)))

@@ -12,7 +12,7 @@ export type Effects = {
 }
 export type FaceReport = { tracks: number; frames: number; faces: number; skipped: number }
 export type SoundStatus = Record<SoundTool, { ready: boolean; detail: string }> & {
-  postprocess: Effects
+  postprocess: Effects & {tensorrt?:string[]}
   clone?: { ready: boolean; detail: string }
   instructed?: { ready: boolean; detail: string }
   design?: { ready: boolean; detail: string }
@@ -22,6 +22,7 @@ export type SoundStatus = Record<SoundTool, { ready: boolean; detail: string }> 
   latentsync?: { ready: boolean; detail: string; segmented?: boolean }
 }
 export type PostVideo<T = Blob> = {
+  backend?:'tensorrt'|'native'|'fallback'
   video: T
   width: number
   height: number
@@ -111,6 +112,7 @@ export function postSummary(post: ProcessedShot) {
     post.deflicker && '减闪',
     post.interpolate && '2× 补帧',
     post.upscale && '2× 超分',
+    post.backend==='tensorrt'?'TensorRT':post.backend==='fallback'?'已回退 PyTorch':post.backend==='native'?'PyTorch':undefined,
     post.width + '×' + post.height,
     +post.fps.toFixed(2) + ' fps',
   ]
