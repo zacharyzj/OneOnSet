@@ -71,6 +71,7 @@ export function TakeDetails({
                 wanLabel(r.model) +
                   (r.model === h3Model.id ? (r.h3Audio ? ' · 配音引导' : ' · 仅图文') : '') +
                   (r.h3Continued ? ' · 接前镜尾帧' : '') +
+                  (env?.engine==='sdcpp'?' · stable-diffusion.cpp · '+env.sampler+' · '+env.steps+' 步':'') +
                   (isComfyProfile(env?.profile) ? ' · ' + comfyProfiles[env.profile] + '模式' : '') +
                   (isWanAttention(env?.wanAttention) ? ' · ' + wanAttentionOptions[env.wanAttention] : '') +
                   ' · 种子 ' +
@@ -94,7 +95,7 @@ export function TakeDetails({
                 onClick={() =>
                   get(
                     new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' }),
-                    'ComfyUI-' + r.id + '.json',
+                    (env?.engine==='sdcpp'?'sdcpp-':'ComfyUI-') + r.id + '.json',
                   )
                 }
               >

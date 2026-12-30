@@ -52,6 +52,7 @@ for (const name of [
   'scripts/resident_worker.py',
   'scripts/trt_post.py',
   'scripts/trt_build.py',
+  'scripts/sdcpp_media.py',
   'scripts/setup-keep.mjs',
   'scripts/link-local.mjs',
   'scripts/qwen-tts.py',

@@ -14,7 +14,8 @@ import { customImageStatus, testImageConnection, updateImageConfig } from './cus
 import { customVideoStatus, updateVideoConfig, videoTask } from './custom-video.ts'
 import { h3Model, wan14Model, wanSoundModel } from '../src/media.ts'
 import { clearComfyCache, installed, launchComfy, managedComfy, restartComfy } from './comfy-service.ts'
-import { renderLocal, renderWhenIdle, soundRequest, soundStatus, releaseLocalWorkers, shutdownLocalWorkers, localWorkerStatus } from './local-render.ts'
+import { renderLocal, renderCPU, renderWhenIdle, soundRequest, soundStatus, releaseLocalWorkers, shutdownLocalWorkers, localWorkerStatus } from './local-render.ts'
+import { accelerationStatus } from './sdcpp.ts'
 import { defaultComfyProfile, readComfyPreferences } from '../src/comfyPerformance.ts'
 import { frameInspectorReady, matchFaces } from './face-match.ts'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -79,7 +80,7 @@ const dev =
     : null
 
 // Secrets stay in the local Node process. No unsafe redirects, remote hosts or shell parameters.
-let config: Config = {}
+let config: Config = {localEngine:'auto'}
 let catalog = transportCatalog(usesGeminiCLI(config))
 const fields = [
   'geminiKey',
@@ -150,9 +151,10 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
   if (path === '/api/sound-status') return soundStatus()
   if (path === '/api/sound') return soundRequest(data, signal,config)
   if (path === '/api/free-workers')return releaseLocalWorkers()
-  if (path === '/api/face-match') return matchFaces(data, signal)
+  if (path === '/api/face-match') return renderCPU(signal,()=>matchFaces(data, signal))
   if (path === '/api/free-comfy') return renderWhenIdle(signal, () => clearComfyCache(signal))
   if (path === '/api/start-comfy') {
+    const withEngines = async (status:Awaited<ReturnType<typeof comfyStatus>>)=>(await accelerationStatus(status,config)).comfy
     const profile = config.comfyProfile ?? defaultComfyProfile
     if (data.restart === true) {
       return renderWhenIdle(signal, async () => {
@@ -160,14 +162,14 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
         if (!active || data.model !== undefined || data.h3 !== undefined)
           throw Error('只能切换工作室启动的本机服务。')
         const child = await restartComfy(profile, signal)
-        return waitForComfy(child, active.port, signal, status => status.managed?.profile === profile)
+        return waitForComfy(child, active.port, signal, status => status.managed?.profile === profile).then(withEngines)
       })
     }
     const h3 = data.h3 === true || data.model === h3Model.id
     const instances = new Map()
     const current = await comfyStatus(signal, instances)
     if (h3) {
-      if (current.videos?.[h3Model.id]?.ready) return current
+      if (current.videos?.[h3Model.id]?.ready) return withEngines(current)
       if (!current.canStartH3) throw Error('请检查 8191 端口、Comfy Desktop 和 H3 INT8 Turbo 权重。')
       await assertH3Idle(instances, signal)
     }
@@ -175,7 +177,7 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
     const secondary = sound
       ? !!current.port && current.canStartSound
       : data.model === wan14Model.id && current.canStart14
-    if (!h3 && current.port && !secondary) return current
+    if (!h3 && current.port && !secondary) return withEngines(current)
     signal.throwIfAborted()
     const port = h3 ? h3Port : secondary ? 8000 : 8188
     const child = h3 ? launchH3() : launchComfy(true, port, sound, profile)
@@ -184,7 +186,7 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
       if (!secondary) return !!status.port
       if (sound) return !!status.videos?.[wanSoundModel.id]?.soundOptimized
       return !!status.videos?.[wan14Model.id]?.ready
-    })
+    }).then(withEngines)
   }
   if (path === '/api/test-image-api')
     return testImageConnection(updateImageConfig(config, data, true), signal)
@@ -235,6 +237,7 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
       codexImageCommand(data.refresh === true).catch(() => undefined),
       comfyStatus(signal),
     ])
+    const acceleration=await accelerationStatus(comfyui,snapshot)
     if (snapshot === config) catalog = choices
     return {
       providers,
@@ -245,7 +248,7 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
         codexImage: !!codexCli,
         customImage: customImageStatus({ customImage: imageSettings, customImageKey }),
         customVideo: customVideoStatus({ customVideo, customVideoKey }),
-        comfyui: { ...comfyui, canStart: !comfyui.port && installed() },
+        comfyui: { ...acceleration.comfy, canStart: !comfyui.port && installed() },
       },
       desktop,
       automation: automation.enabled,
@@ -257,6 +260,7 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
       postBackend,
       reuseWorkers,
       workers:localWorkerStatus(),
+      acceleration:acceleration.state,
       textTimeoutMinutes,
       keys: { gemini: !!geminiKey, deepseek: !!deepseekKey },
     }

@@ -1,6 +1,7 @@
 import { createHash, randomUUID, randomInt } from 'node:crypto'
 import timers from 'node:timers/promises'
 import { withDeadline } from './deadline.ts'
+import { alternative } from './sdcpp.ts'
 import {
   runLocalVideo,
   queryLocalVideo,
@@ -458,6 +459,10 @@ async function execute(
   const snapshot = await comfyStatus(signal, env, input.h3Speech !== undefined)
   const state = input.lightx2v ? snapshot?.lightx2v : snapshot?.videos?.[model.id]
   signal.throwIfAborted()
+  if (!smoke && !input.requireOptimizedSound) {
+    const cpp=await alternative(input,seed,input.preferences,!!state?.ready,signal,observer)
+    if(cpp)return cpp
+  }
   const port = ports.find((n) => n === state?.port)
   if (!state?.ready || !port) throw Error(state?.detail || unavailable)
   if (input.h3Speech !== undefined && !state.h3Audio)
@@ -547,6 +552,7 @@ async function execute(
 }
 
 type ImageInput = {
+  preferences?: VideoInput['preferences']
   model: ComfyImageModel
   prompt: string
   ratio: string
@@ -558,6 +564,11 @@ export async function comfyImage(input: ImageInput, signal: AbortSignal, smoke =
   return withDeadline(signal, comfyImageTimeout, 'ComfyUI 图片生成', async (deadline) => {
     const state = (await comfyStatus(deadline)).images?.[input.model]
     deadline.throwIfAborted()
+    const seed=randomInt(0, 2 ** 32)
+    if (!smoke) {
+      const cpp=await alternative(input,seed,input.preferences,!!state?.ready,deadline)
+      if(cpp)return 'data:image/png;base64,'+cpp.toString('base64')
+    }
     const port = ports.find((p) => p === state?.port)
     if (!state?.ready || !port) throw Error(state?.detail || '请确认本机图片模型是否已安装。')
     await prepareInstance(port)
@@ -567,7 +578,7 @@ export async function comfyImage(input: ImageInput, signal: AbortSignal, smoke =
     const brief = {
       model: input.model,
       prompt: input.prompt,
-      seed: randomInt(0, 2 ** 32),
+      seed,
       prefix: 'muxu/' + token,
       images,
       ratio: input.ratio,

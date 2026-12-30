@@ -11,7 +11,7 @@ type Recipe = {
   workflowHash: string
   inputs: Record<string, string>
   workflow?: unknown
-  environment?: { profile?: ComfyProfile | 's2v'; wanAttention?: WanBackend }
+  environment?: { profile?: ComfyProfile | 's2v'; wanAttention?: WanBackend;engine?: 'sdcpp';engineVersion?:string;sampler?:string;steps?:number }
 }
 export type RenderRun = {
   id: string

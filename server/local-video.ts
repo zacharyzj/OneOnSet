@@ -6,9 +6,10 @@ import { studioHome } from './component-root.ts'
 import { renderLocal } from './local-render.ts'
 import { wanModel } from '../src/media.ts'
 import type { SoundInput } from './wan-input.ts'
-import type { ComfyProfile, WanAttention, WanBackend } from '../src/comfyPerformance.ts'
+import type { ComfyPreferences, ComfyProfile, WanAttention, WanBackend } from '../src/comfyPerformance.ts'
 
 export type VideoInput = {
+  preferences?: Pick<ComfyPreferences,'localEngine'|'comfyProfile'>
   model?: string
   lightx2v?: boolean
   prompt: string
@@ -29,7 +30,11 @@ export type VideoInput = {
 type Port = 8188 | 8000 | 8191
 type Remote = { port: Port; token: string; job: string }
 export type Environment = {
-  comfy: string
+  comfy?: string
+  engine?: 'sdcpp'
+  engineVersion?: string
+  sampler?: string
+  steps?: number
   torch?: string
   python?: string
   gpu?: string
@@ -38,6 +43,7 @@ export type Environment = {
   wanAttention?: WanBackend
 }
 export type Observer = {
+  local?: (workflow: object, environment: Environment) => void
   before: (port: Port, token: string, workflow: object, environment?: Environment) => void
   accepted: (job: string) => void
 }
@@ -315,6 +321,17 @@ export async function runLocalVideo(
   write(path(id), JSON.stringify(run), true)
   const controller = new AbortController()
   const observer: Observer = {
+    local(workflow, environment) {
+      controller.signal.throwIfAborted()
+      run.detail = '正在使用 stable-diffusion.cpp 本机渲染。'
+      Object.assign(run.recipe, {
+        workflow,
+        environment,
+        workflowHash: graphHash(workflow),
+        submittedAt: new Date().toISOString(),
+      })
+      save(run)
+    },
     before(port, token, workflow, environment) {
       controller.signal.throwIfAborted()
       run.remote = { port, job: token, token }

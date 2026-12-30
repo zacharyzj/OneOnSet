@@ -16,6 +16,7 @@ export type ComfyImageModel = 'z-image-turbo' | 'flux-2-klein-4b'
 export type ComfyVideoModel =
   'wan2.2-ti2v-5b' | 'wan2.2-i2v-a14b-q4-k-m' | 'wan2.2-s2v-14b-fp8' | 'minimax-h3-i2v-int8'
 export type ComfyModelStatus = {
+  engine?: 'sdcpp'
   ready: boolean
   detail: string
   port?: number
