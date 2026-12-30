@@ -631,7 +631,7 @@ export async function soundRequest(data: Record<string, unknown>, signal: AbortS
       const output = join(job, video ? 'output.mp4' : 'output.wav')
       // CPU-only speech and deflickering do not need ComfyUI to unload its models.
       if(!cpuOnly) await Promise.all([releaseManagedH3(), releaseManagedModels()])
-      const acceleration=kind==='postprocess'&&(args.interpolate||args.upscale)
+      const acceleration=kind==='postprocess'&&(args.interpolate===true||args.upscale===true)
       const trt=acceleration&&preferences.postBackend!=='native'&&Array.isArray(state.tensorrt)&&
         (!args.interpolate||state.tensorrt.includes('interpolate'))&&(!args.upscale||state.tensorrt.includes('upscale'))
       let result = await execute({ ...args, output,...(trt&&{backend:'tensorrt'}) })

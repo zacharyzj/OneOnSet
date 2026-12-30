@@ -68,10 +68,22 @@ def export(kind, target, torch):
     def lerp(g, a, b, weight):
         return g.op("Add", a, g.op("Mul", weight, g.op("Sub", b, a)))
 
+    def residual(g, x, y, z, factor):
+        # The legacy exporter promotes the default scalar in addcmul to
+        # FP32, leaving a mismatched half-precision ConvTranspose kernel.
+        # IFNet's residual blocks always use the unit multiplier.
+        from torch.onnx.symbolic_helper import _get_const
+        if _get_const(factor, "f", "value") != 1:
+            raise ValueError("Unexpected RIFE residual scale")
+        return g.op("Add", x, g.op("Mul", y, z))
+
     torch.onnx.register_custom_op_symbolic("aten::lerp", lerp, 17)
+    torch.onnx.register_custom_op_symbolic("aten::addcmul", residual, 17)
     with torch.inference_mode():
         torch.onnx.export(model, args, target, input_names=list(channels), output_names=["frame"],
                           opset_version=17, dynamic_axes=axes, dynamo=False, external_data=False)
+    import onnx
+    onnx.checker.check_model(str(target), full_check=True)
     return model, channels
 
 
