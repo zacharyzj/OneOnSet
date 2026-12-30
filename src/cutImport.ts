@@ -1,14 +1,16 @@
 import { planAmbience } from './ambience.ts'
 import { stampVoice } from './shotTimeline.ts'
 import { voiceKey } from './characterVoice.ts'
-import { wan14Model } from './media.ts'
+import { defaultVideoAgent, h3Model, wan14Model } from './media.ts'
+import { cutSources } from './cutSources.ts'
+import { isDigest } from './takeSource.ts'
 import { makeProject, presets, ratios } from './project.ts'
 import { parseImportedShots, parseResult } from './skills.ts'
 import { voices, offscreen, type SubtitleEdit } from './sound.ts'
 import type { Project } from './types.ts'
 import type { ArchiveProject } from './store.ts'
 
-// MUXUCUT1 stores one local Wan edit. Each binary part follows the previous
+// A local edit may use different engines per shot. Each binary part follows the previous
 // part, with no paths, URLs or compression. IDs and agent settings stay local.
 const mb = 1024 * 1024
 const maxClips = 240
@@ -70,7 +72,13 @@ export async function readCutForArchive(
     assets: project.assets.map((a) => ({ ...a, image: bucket.assets.get(a.id) })),
     episodes: project.episodes.map((e) => ({
       ...e,
-      shots: e.shots.map((s) => ({ ...s, firstFrame: bucket.frames.get(s.id) })),
+      shots: e.shots.map((s) => ({
+        ...s,
+        firstFrame: bucket.frames.get(s.id),
+        ...(s.capture?.endFrameHash
+          ? { [s.capture.model === h3Model.id ? 'h3EndFrame' : 'wanEndFrame']: s.takeFrames?.end }
+          : {}),
+      })),
     })),
   }
 }
@@ -83,7 +91,8 @@ async function decodeCut(
   if (file.size > 768 * mb) throw Error('成片工程超过 768 MB，请按集拆分后再导入。')
   const header = await file.slice(0, 12).arrayBuffer()
   const decoder = new TextDecoder()
-  check(header.byteLength === 12 && decoder.decode(header.slice(0, 8)) === 'MUXUCUT1')
+  const version = decoder.decode(header.slice(0, 8))
+  check(header.byteLength === 12 && (version === 'MUXUCUT1' || version === 'MUXUCUT2'))
   let cursor = 12 + size(new DataView(header).getUint32(8, true), 2 * mb)
   check(cursor < file.size)
   let meta
@@ -100,12 +109,12 @@ async function decodeCut(
     // Copy from the chosen file so moving it afterwards won't break the project.
     const data = await file.slice(cursor, cursor + count).arrayBuffer()
     cursor += count
-    if (bucket && expected !== undefined) {
+    if (expected !== undefined) {
       const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (n) =>
         n.toString(16).padStart(2, '0'),
       ).join('')
       if (typeof expected !== 'string' || sha !== expected.toLowerCase())
-        throw Error('定稿工程内的素材与原始清单不符，已中止归档。')
+        throw Error('定稿工程内的素材与原始清单不符，已停止读取。')
     }
     const tag = (offset: number) => decoder.decode(data.slice(offset, offset + 4))
     if (type === 'video/mp4') check(tag(4) === 'ftyp')
@@ -123,6 +132,9 @@ async function decodeCut(
       to.set(id, image)
       return undefined
     }
+    return pngUrl(image)
+  }
+  async function pngUrl(image: Blob) {
     const bytes = new Uint8Array(await image.arrayBuffer())
     let data = ''
     for (let i = 0; i < bytes.length; i += 24576)
@@ -136,6 +148,7 @@ async function decodeCut(
   const clips = meta.shots
   const assets = meta.assets
   check(Array.isArray(clips) && clips.length <= maxClips && Array.isArray(assets) && assets.length <= 500)
+  const { captures, tails } = cutSources(meta, version === 'MUXUCUT2')
   const project = makeProject({
     title: str(meta.title) + ' · 成片',
     prompt: '',
@@ -151,9 +164,19 @@ async function decodeCut(
   const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
   if (typeof meta.sourceId === 'string' && uuid.test(meta.sourceId)) project.sourceProjectId = meta.sourceId
   project.cutId = typeof meta.cutId === 'string' && uuid.test(meta.cutId) ? meta.cutId : crypto.randomUUID()
+  const source = captures[0]
+  const uniform =
+    source &&
+    source.resolution &&
+    captures.every(
+      (c) =>
+        c?.model === source.model && c.resolution === source.resolution && c.lightx2v === source.lightx2v,
+    )
   project.mediaAgents = {
     image: { provider: 'comfyui', model: 'flux-2-klein-4b' },
-    video: { provider: 'comfyui', model: wan14Model.id, resolution: '480p', lightx2v: true },
+    video: uniform
+      ? { provider: 'comfyui', model: source.model, resolution: source.resolution, lightx2v: source.lightx2v }
+      : defaultVideoAgent(),
   }
   if (meta.completeAssets === true && assets.some((asset) => row(asset).image === undefined))
     throw Error('成片工程的资产图片不完整，请检查导出文件。')
@@ -186,10 +209,22 @@ async function decodeCut(
       sources.every((n) => Number.isSafeInteger(n) && n > 0)
     )
       shot.sourceShots = sources
-    shot.firstFrame = await png(clip.frame, clip.frameHash, shot.id, bucket?.frames)
+    const capture = captures[i]
+    if (capture) {
+      const first = await part(clip.frame, 'image/png', clip.frameHash)
+      images += first.size
+      check(images <= 96 * mb)
+      if (bucket) bucket.frames.set(shot.id, first)
+      else shot.firstFrame = await pngUrl(first)
+      shot.takeFrames = { first }
+      shot.capture = capture
+      shot.videoLightx2v = capture.lightx2v
+      if (capture.model === h3Model.id) shot.videoH3End = capture.end
+      if (capture.model === wan14Model.id) shot.videoWanEnd = capture.end
+    } else shot.firstFrame = await png(clip.frame, clip.frameHash, shot.id, bucket?.frames)
     shot.video = await part(clip.raw, 'video/mp4', clip.rawHash)
     shot.videoSource = 'comfyui'
-    shot.videoLightx2v = true
+    if (isDigest(clip.rawHash)) shot.videoHash = clip.rawHash
     shot.videoPrompt = str(clip.prompt)
     const seconds = number(clip.duration, 0.1, shot.seconds)
     shot.processed = {
@@ -197,9 +232,11 @@ async function decodeCut(
       fps: size(meta.fps, 120),
       width: size(meta.width, 4096),
       height: size(meta.height, 4096),
-      deflicker: true,
-      interpolate: true,
-      upscale: true,
+      operationsKnown: false,
+      cutHash: typeof clip.cutHash === 'string' ? clip.cutHash.toLowerCase() : undefined,
+      deflicker: false,
+      interpolate: false,
+      upscale: false,
       video: await part(clip.cut, 'video/mp4', clip.cutHash),
     }
     if (clip.speech !== undefined) {
@@ -232,6 +269,17 @@ async function decodeCut(
       volume: 1,
       prompt: str(meta.musicPrompt),
     }
+  for (const { hash, size } of tails) {
+    const end = await part(size, 'image/png', hash)
+    const data = bucket ? undefined : await pngUrl(end)
+    for (const shot of ep.shots) {
+      if (shot.capture?.endFrameHash !== hash) continue
+      shot.takeFrames = { ...shot.takeFrames, end }
+      if (shot.capture.model === h3Model.id) shot.h3EndFrame = data
+      else shot.wanEndFrame = data
+    }
+  }
+  bucket?.signal.throwIfAborted()
   check(cursor === file.size)
   return project
 }

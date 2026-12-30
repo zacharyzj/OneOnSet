@@ -1,5 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { enrichCut } from '../src/enrichCut.ts'
+import { h3Model } from '../src/media.ts'
+import { clipLabel } from '../src/videoPlan.ts'
+import { legacyCutFields, takeSource } from '../src/takeSource.ts'
+import { postSummary } from '../src/sound.ts'
+import { archiveProject, restoreVersion, type ArchiveTarget } from '../src/archiveFormat.ts'
 import { readCut } from '../src/cutImport.ts'
 import { inspectFinalCut } from '../src/finalCutInfo.ts'
 import { archiveCutSnapshot, currentCutSnapshot } from '../src/finalCutArchive.ts'
@@ -285,4 +296,297 @@ test('工作区剪辑遵循导出选片，只保留在用资产和配音，不�
   delete a.takeState
   delete a.video
   assert.throws(() => currentCutSnapshot(p), /没有可用视频/)
+})
+
+test('缺记录的旧定稿不冒认模型、种子或后期，旧导入标记只影响显示', async () => {
+  const p = await readCut(cut(), defaults),
+    s = p.episodes[0].shots[0]
+  assert.match(clipLabel(s), /未记录/)
+  assert.equal(s.videoLightx2v, undefined)
+  assert.doesNotMatch(postSummary(s.processed!), /减闪|插帧|超分/)
+  const old = {
+    ...s,
+    videoLightx2v: true,
+    processed: {
+      ...s.processed!,
+      operationsKnown: undefined,
+      upscale: true,
+      deflicker: true,
+      interpolate: true,
+    },
+  }
+  assert.equal(legacyCutFields(old)?.processed.operationsKnown, false)
+  assert.equal(old.processed.upscale, true)
+  assert.equal(legacyCutFields({ ...old, processed: { ...old.processed, backend: 'native' } }), undefined)
+  await assert.rejects(readCut(cut({ frameHash: '1'.repeat(64) }), defaults), /原始清单/)
+})
+async function fixture() {
+  const sourceId = crypto.randomUUID(),
+    cutId = crypto.randomUUID()
+  const file = cut({}, { sourceId, cutId, fps: 24, subtitles: { enabled: false } })
+  const rawHash = await sha256(new Blob([mp4])),
+    frameHash = await sha256(new Blob([png]))
+  const end = new Blob([png, 'tail']),
+    endHash = await sha256(end)
+  const node = (class_type: string, inputs: Record<string, unknown>) => ({ class_type, inputs })
+  const receipt = {
+    name: 'door',
+    state: 'done',
+    outputHash: rawHash,
+    inputs: { frame: frameHash },
+    promptId: 'private-id',
+    workflow: {
+      '6': node('UNETLoader', { unet_name: 'minimax_h3_fl2va_pruned_int8_convrot.safetensors' }),
+      '9': node('BasicScheduler', { steps: 8 }),
+      '15': node('RandomNoise', { noise_seed: 0 }),
+      '91': node('CreateVideo', { fps: 24 }),
+      '104': node('MiniMaxH3ImageToVideo', { first_frame: ['119', 0], last_frame: ['129', 0] }),
+      '114': node('LoadImage', { image: 'frame_' + frameHash + '.png' }),
+      '119': node('ImageScale', { image: ['114', 0] }),
+      '121': node('LoraLoaderModelOnly', {
+        lora_name: 'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors',
+      }),
+      '123': node('ImageFromBatch', { batch_index: 0, length: 72 }),
+      '124': node('ImageScale', { width: 720, height: 1280 }),
+      '129': node('LoadImage', { image: 'last_' + endHash + '.png' }),
+    },
+  }
+  const edl = [1, 2].map((board, i) => ({
+    key: 'cut' + i,
+    src: 'door',
+    start: i * 39,
+    first: 1,
+    count: 39,
+    board,
+  }))
+  const json = (v: unknown) => new Blob([JSON.stringify(v)])
+  const files = [
+    { path: 'clips/door.receipt.json', data: json(receipt) },
+    { path: 'frames/renamed.png', data: end },
+    { path: 'editlist.json', data: json(edl) },
+    ...edl.map((info) => ({
+      path: 'shots/' + info.key + '.json',
+      data: json({ info, width: 960, source: rawHash, superres: 0.43, srmodel: rawHash }),
+    })),
+  ]
+  return { file, files, sourceId, cutId, receipt, end, edl }
+}
+test('补录另存定稿，保留种子 0、裁切和去重尾帧，普通导入及归档回读结果一致', async () => {
+  const { file, files, sourceId, cutId, end } = await fixture()
+  const signal = AbortSignal.timeout(60000)
+  const res = await enrichCut(file, files, signal)
+  assert.deepEqual([res.shots, res.matched, res.tails, res.edits], [2, 2, 1, 2])
+  const info = await inspectFinalCut(res.file, sourceId)
+  assert.equal(info.tailBytes, end.size)
+  const length = new DataView(await res.file.slice(8, 12).arrayBuffer()).getUint32(0, true)
+  const header = await res.file.slice(12, 12 + length).text()
+  assert.deepEqual(JSON.parse(header).subtitles, { enabled: false })
+  assert.doesNotMatch(header, /"agents"|"mediaAgents"|"firstFrame"|example\.com|private-id|UNETLoader/)
+  assert.deepEqual(JSON.parse(header).shots[0].cues, [{ start: 0.25, end: 1.25, text: 'Run!\n跑！' }])
+  const p = await readCut(res.file, defaults)
+  assert.notEqual(p.cutId, cutId)
+  assert.equal(p.mediaAgents?.video.model, h3Model.id)
+  assert.equal(p.mediaAgents?.video.resolution, '720p')
+  assert.equal(p.episodes[0].shots[0].h3EndFrame?.startsWith('data:image/png'), true)
+  assert.equal(p.episodes[0].shots[0].wanEndFrame, undefined)
+  const a = await archiveCutSnapshot(res.file, info, defaults.agents, signal)
+  assert.equal(archiveMediaSize(a), info.bytes)
+  const data = new Map<string, Blob>()
+  const target: ArchiveTarget = {
+    cloud: false,
+    label: 'test',
+    list: async () => [...data.keys()],
+    read: async (k) => data.get(k)!,
+    write: async (k, b) => {
+      data.set(k, b)
+    },
+  }
+  const version = await archiveProject(target, currentCutSnapshot(a), [], '', signal, () => {})
+  const restored = await restoreVersion(target, version.key, signal, () => {})
+  for (const [i, s] of restored.episodes[0].shots.entries()) {
+    const c = s.capture!
+    assert.equal(c.seed, 0)
+    assert.equal(c.model, h3Model.id)
+    assert.equal(c.edit?.count, 39)
+    assert.equal(c.edit?.first, 1)
+    assert.equal(c.edit?.superres, true)
+    assert.equal(c.endFrameHash, await sha256(s.h3EndFrame as Blob))
+    assert.equal(s.h3EndFrame, s.takeFrames?.end)
+    assert.equal(s.firstFrame, s.takeFrames?.first)
+    assert.equal(takeSource(p.episodes[0].shots[i])?.seed, 0)
+    assert.equal(takeSource({ ...p.episodes[0].shots[i], processed: undefined })?.edit, undefined)
+  }
+  assert.doesNotMatch(JSON.stringify(restored), /private-id|UNETLoader|last_[0-9a-f]{64}/)
+  const corrupt = new Blob([res.file.slice(0, -1), 'x'])
+  await assert.rejects(readCut(corrupt, defaults), /原始清单/)
+  await assert.rejects(archiveCutSnapshot(corrupt, info, defaults.agents, signal), /原始清单/)
+  await assert.rejects(inspectFinalCut(res.file.slice(0, -1), sourceId), /完整/)
+})
+test('命令行仅有 clips 文件夹也能补录首帧拍摄，拒绝覆盖旧包和已有输出', async () => {
+  const { receipt, file } = await fixture()
+  delete receipt.workflow['104'].inputs.last_frame
+  const root = await mkdtemp(join(tmpdir(), 'oneonset-cut-'))
+  const clips = join(root, 'clips')
+  const input = join(root, '原定稿.muxucut')
+  const output = join(root, '补录版.muxucut')
+  const note = join(clips, 'door.receipt.json')
+  const script = fileURLToPath(new URL('../scripts/enrich-cut.mjs', import.meta.url))
+  const run = (dest: string) =>
+    execFileSync(process.execPath, [script, input, root, dest], {
+      stdio: 'pipe',
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 20000,
+    })
+  try {
+    await mkdir(clips)
+    await writeFile(input, new Uint8Array(await file.arrayBuffer()))
+    await writeFile(note, JSON.stringify(receipt))
+    assert.match(run(output), /2\/2/)
+    const saved = await readFile(output)
+    const p = await readCut(new Blob([saved]), defaults)
+    for (const shot of p.episodes[0].shots) {
+      assert.equal(shot.capture?.seed, 0)
+      assert.equal(shot.capture?.end, false)
+      assert.equal(shot.capture?.edit, undefined)
+    }
+    assert.throws(() => run(input))
+    assert.throws(() => run(output))
+    assert.deepEqual(await readFile(output), saved)
+    assert.equal(await sha256(new Blob([await readFile(input)])), await sha256(file))
+  } finally {
+    await Promise.allSettled([note, input, output].map((path) => unlink(path)))
+    await rmdir(clips)
+    await rmdir(root)
+  }
+})
+
+test('回执只按文件内容匹配，忽略伪造、冲突、缺图和裁切越界记录', async () => {
+  const { file, files, receipt, edl } = await fixture()
+  const signal = AbortSignal.timeout(60000)
+  const bad = (patch: unknown) => ({ path: files[0].path, data: new Blob([JSON.stringify(patch)]) })
+  for (const f of [
+    files.slice(1),
+    [files[0]],
+    [...files, { ...files[0], path: 'clips/conflict.receipt.json' }],
+    [bad({ ...receipt, outputHash: '3'.repeat(64) }), ...files.slice(1)],
+    [bad({ ...receipt, inputs: { frame: '1'.repeat(64) } }), ...files.slice(1)],
+  ])
+    await assert.rejects(enrichCut(file, f, signal), /匹配/)
+  edl[0].first = 99
+  const r = await enrichCut(
+    file,
+    files.map((f) => (f.path === 'editlist.json' ? { ...f, data: new Blob([JSON.stringify(edl)]) } : f)),
+    signal,
+  )
+  assert.equal(r.edits, 1)
+  await assert.rejects(enrichCut(file, files, AbortSignal.abort()), { name: 'AbortError' })
+})
+
+test('定稿只带走通过版的真实参数及发送图，不携带后改的尾帧、任务、口型缓存或复审意见', async () => {
+  const sourceId = crypto.randomUUID(),
+    file = cut({}, { sourceId })
+  const p = await archiveCutSnapshot(
+    file,
+    await inspectFinalCut(file, sourceId),
+    defaults.agents,
+    AbortSignal.timeout(60000),
+  )
+  const ep = p.episodes[0],
+    s = ep.shots[0]
+  const first = new Blob([png, 'first'], { type: 'image/png' }),
+    end = new Blob([png, 'last'], { type: 'image/png' })
+  const sha = await sha256(s.video!)
+  const approved = {
+    id: 'session-id',
+    model: h3Model.id,
+    seed: 401,
+    resolution: '720p',
+    end: true,
+    frames: { first, end },
+    recipe: {
+      inputs: { frame: await sha256(first), endFrame: await sha256(end) },
+      outputHash: sha,
+      workflowHash: 'a'.repeat(64),
+      fingerprint: 'private',
+      workflow: { custom: { filename: 'C:/private/workflow' } },
+    },
+  } as unknown as import('../src/localTake.ts').RenderRun
+  s.lastApproved = {
+    video: s.video,
+    takeState: 'approved',
+    renderRun: approved,
+    videoH3End: true,
+    processed: s.processed,
+  }
+  s.video = new Blob(['rejected'])
+  s.videoHash = '1'.repeat(64)
+  s.takeState = 'rejected'
+  s.h3EndFrame = new Blob([png, 'reject'], { type: 'image/png' })
+  s.wanEndFrame = 'next render'
+  s.renderRun = { ...approved, id: 'new-run', seed: 999 }
+  s.timing = { state: 'corrected', detail: 'changed', video: new Blob(['rejected lip']) }
+  ep.reviewBook = {
+    v: 1,
+    films: [],
+    issues: [
+      {
+        id: 'flag',
+        version: 'A',
+        scope: 'film',
+        kind: 'sound',
+        at: 9,
+        key: 'c'.repeat(64),
+        text: 'private note',
+      },
+    ],
+  }
+  const snap = currentCutSnapshot(p)
+  const item = snap.episodes[0].shots[0]
+  assert.equal(item.capture?.seed, 401)
+  assert.equal(item.capture?.frameHash, await sha256(first))
+  assert.equal(item.capture?.endFrameHash, await sha256(end))
+  assert.equal(item.capture?.outputHash, sha)
+  assert.equal(item.firstFrame, first)
+  assert.equal(item.h3EndFrame, end)
+  assert.equal(item.wanEndFrame, undefined)
+  assert.equal(item.timing, undefined)
+  assert.equal(item.videoHash, undefined)
+  assert.equal(item.video, s.lastApproved.video)
+  assert.doesNotMatch(JSON.stringify(snap), /private|session-id|new-run|workflow"|next render/)
+  assert.notEqual(s.h3EndFrame, end)
+  assert.ok(s.renderRun && s.lastApproved && ep.reviewBook)
+})
+
+test('本机 H3 试拍回执可凭首尾图与底片指纹补录，拒绝用修改后的种子冒充原任务', async () => {
+  const { receipt, file, files, end } = await fixture()
+  const inputs = { ...receipt.inputs, endFrame: await sha256(end) }
+  const request = { seed: 0, model: h3Model.id, resolution: '720p', inputs }
+  const workflow = {
+    ...receipt.workflow,
+    '114': { class_type: 'LoadImage', inputs: { image: 'muxu_start.png' } },
+    '128': { class_type: 'LoadImage', inputs: { image: 'muxu_last.png' } },
+    '129': { class_type: 'ImageScale', inputs: { image: ['128', 0] } },
+  }
+  const recipe = {
+    ...request,
+    outputHash: receipt.outputHash,
+    workflowHash: await sha256(new Blob([JSON.stringify(workflow)])),
+    fingerprint: await sha256(new Blob([JSON.stringify(request)])),
+    workflow,
+  }
+  const data = (seed: number) => ({
+    path: 'clips/试拍.receipt.json',
+    data: new Blob([
+      JSON.stringify({ state: 'done', name: 'door', seed, inputs, fingerprint: recipe.fingerprint, recipe }),
+    ]),
+  })
+  const signal = AbortSignal.timeout(60000)
+  assert.equal((await enrichCut(file, [data(0), ...files.slice(1)], signal)).matched, 2)
+  await assert.rejects(enrichCut(file, [data(1), ...files.slice(1)], signal), /匹配/)
+  recipe.resolution = '480p'
+  await assert.rejects(enrichCut(file, [data(0), ...files.slice(1)], signal), /匹配/)
+  recipe.resolution = '720p'
+  recipe.workflow['124'].inputs.width = 960
+  await assert.rejects(enrichCut(file, [data(0), ...files.slice(1)], signal), /匹配/)
 })

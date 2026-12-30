@@ -1,3 +1,4 @@
+import { takeSource } from './takeSource.ts'
 import { exportTake } from './cutSelection.ts'
 import { plannedCamera, sceneVisits } from './sceneContinuity.ts'
 import { exportProfile } from './sound.ts'
@@ -105,6 +106,7 @@ export function inspectTimeline(
           beatCue: s.beatCue,
           transition: s.transition,
           expectation: s.expectation,
+          takeSource: focus ? takeSource(s) : undefined,
           measuredSize: s.quality && [s.quality.width, s.quality.height],
           processedSize: s.processed && [s.processed.width, s.processed.height],
           lyricStarts: lyrics?.filter(inside),

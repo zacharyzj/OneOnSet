@@ -1,4 +1,5 @@
 import { shotVideoAgent, h3Model, comfyVideoStatus, wanSoundModel, wan14Model } from './media.ts'
+import { takeSource } from './takeSource.ts'
 import { plannedModel } from './localTake.ts'
 import { isPreview } from './videoSource.ts'
 import type { Project, Shot, ComfyStatus } from './types.ts'
@@ -62,10 +63,16 @@ export function videoStats(shots: Shot[]) {
 export function clipLabel(shot: Shot) {
   if (!shot.video) return '待生成'
   if (isPreview(shot)) return '离线预演'
+  const source = takeSource(shot)
   return shot.videoSource === 'comfyui'
-    ? shot.renderRun?.model === h3Model.id
-      ? 'MiniMax H3 正式视频 · 24 fps' + (shot.renderRun.h3Audio ? ' · 配音引导' : ' · 仅图文')
-      : 'Wan 正式视频'
+    ? source?.model === h3Model.id
+      ? 'MiniMax H3 正式视频 · ' +
+        (source.fps ?? 24) +
+        ' fps' +
+        (source.audio ? ' · 配音引导' : source.audio === false ? ' · 仅图文' : '')
+      : source || shot.videoS2V || typeof shot.videoLightx2v === 'boolean'
+        ? 'Wan 正式视频'
+        : '已有视频 · 生成模型未记录'
     : shot.videoSource === 'gemini'
       ? 'Gemini 正式视频'
       : shot.videoSource === 'customVideo'

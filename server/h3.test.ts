@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
 import { h3Model, wanModel } from '../src/media.ts'
@@ -364,7 +365,6 @@ test('H3 拦截无首帧、时长越界、1080p 和 Wan 专用输入，不接收
     { seconds: 3.5 },
     { resolution: '1080p' },
     { lightx2v: true },
-    { endFrame: frame },
     { s2v: { speech: 'AA==' } },
   ])
     await assert.rejects(comfyVideo({ ...shot, ...change }, signal))
@@ -401,4 +401,127 @@ test('H3 拦截无首帧、时长越界、1080p 和 Wan 专用输入，不接收
       args[args.indexOf('--' + name + '-directory') + 1],
       join(home, name === 'temp' ? 'scratch' : name),
     )
+})
+
+test('H3 本镜尾帧与首帧独立居中裁切，用保留帧数定位结束引导，音轨不重排', () => {
+  for (const seconds of [3, 4, 5])
+    for (const ratio of Object.keys(sizes)) {
+      const graph = h3Workflow({
+        ...sample,
+        ratio,
+        seconds,
+        resolution: '720p',
+        endImage: 'end.webp',
+        audio: 'speech.wav',
+        trimGuide: true,
+      })
+      assert.deepEqual(graph['104'].inputs.last_frame, ['129', 0])
+      assert.deepEqual(graph['129'].inputs, { ...graph['119'].inputs, image: ['128', 0] })
+      assert.equal(graph['128'].inputs.image, 'end.webp')
+      assert.equal(graph['123'].inputs.length, seconds * 24)
+      assert.equal(graph['130'].inputs.frame_idx, seconds * 24 - 1)
+      assert.deepEqual(graph['130'].inputs.positive, ['127', 0])
+      assert.deepEqual(graph['16'].inputs.conditioning, ['130', 0])
+    }
+  const bare = h3Workflow({ ...sample, endImage: 'end.jpg' })
+  assert.ok(!bare['130'] && !bare['127'])
+  assert.deepEqual(bare['104'].inputs.last_frame, ['129', 0])
+  assert.throws(() => h3Workflow({ ...sample, endImage: '../camera.png' }), /尾帧/)
+})
+
+test('H3 缺少尾帧节点或配音与尾帧分属两个端口时，不会发送素材', async (t) => {
+  const ctx = mock(t)
+  const refs = ['首帧', '尾帧'].map((name) => ({
+    type: 'image' as const,
+    name,
+    data: 'data:image/png;base64,' + frame.data,
+  }))
+  const req = { model: h3Model.id, provider: 'comfyui', h3End: true }
+  const submit = (list = refs, inc = {}) =>
+    generateVideo(shot.prompt, list, shot.ratio, shot.seconds, {}, signal, { ...req, ...inc })
+  await assert.rejects(submit(refs.slice(0, 1)), /两张/)
+  await assert.rejects(submit(refs, { model: wanModel.id }), /H3/)
+  await assert.rejects(submit(refs, { provider: 'gemini' }), /H3/)
+  await assert.rejects(submit(), /last_frame/)
+  ctx.services['8188'] = guided()
+  ctx.services['8191'].MiniMaxH3ImageToVideo.input.optional!.last_frame = ['IMAGE', {}]
+  const capabilities = (await comfyStatus()).videos![h3Model.id]
+  assert.ok(capabilities?.h3Last && capabilities.h3Audio && !capabilities.h3LastAudio)
+  await assert.rejects(submit(refs, { h3Speech: silentWav().toString('base64') }), /同一端口/)
+  assert.equal(ctx.uploads.length, 0)
+  assert.equal(ctx.graphs.length, 0)
+})
+
+test('H3 配音及尾帧只提交给同一端口，回执绑定尾图，换图不会误用旧片', async (t) => {
+  const ctx = mock(t)
+  const nodes = guided()
+  nodes.MiniMaxH3ImageToVideo.input.optional!.last_frame = ['IMAGE', {}]
+  Object.assign(nodes.MiniMaxH3AddGuide.input.optional!, {
+    image: ['IMAGE', {}],
+    vae: ['VAE', {}],
+    frame_idx: ['INT', {}],
+  })
+  ctx.services['8188'] = nodes
+  const refs = ['首帧', '尾帧'].map((name) => ({
+    type: 'image' as const,
+    name,
+    data: 'data:image/png;base64,' + frame.data,
+  }))
+  const localRun = { id: randomUUID(), seed: 12 }
+  const req = {
+    provider: 'comfyui',
+    model: h3Model.id,
+    resolution: '480p',
+    localRun,
+    h3End: true,
+    h3Speech: silentWav().toString('base64'),
+  }
+  const submit = () => generateVideo(shot.prompt, refs, shot.ratio, shot.seconds, {}, signal, req)
+  const out = await submit()
+  assert.equal(ctx.uploads.length, 3)
+  const status = await localVideoStatus({ id: localRun.id, action: 'fetch' })
+  if (status.state !== 'done') throw Error('missing receipt')
+  assert.equal(status.port, 8188)
+  assert.equal(
+    status.recipe.inputs.endFrame,
+    createHash('sha256').update(Buffer.from(frame.data, 'base64')).digest('hex'),
+  )
+  assert.equal(ctx.graphs[0]['128'].inputs.image, ctx.uploads[1].name)
+  assert.ok(ctx.graphs[0]['130'])
+  assert.equal(await submit(), out)
+  await assert.rejects(
+    comfyVideo({ ...shot, localRun, h3Speech: req.h3Speech, endFrame: { ...frame, data: 'AQAA' } }, signal),
+    /绑定/,
+  )
+  assert.equal(ctx.graphs.length, 1)
+  assert.ok(ctx.calls.filter((u) => u.pathname === '/upload/image').every((u) => u.port === '8188'))
+  await localVideoStatus({ id: localRun.id, action: 'ack' })
+})
+
+test('H3 命令行试拍离线验证首尾帧与配音摘要，不提交任务也不覆盖旧回执', () => {
+  const file = join(home, 'offline-frame.json')
+  const cli = join(process.cwd(), 'scripts', 'h3-trial.mjs')
+  const run = (patch: Record<string, unknown>) => {
+    writeFileSync(file, JSON.stringify({ frame: 'start', seed: 123, prompt: shot.prompt, ...patch }))
+    return spawnSync(process.execPath, [cli, file], { encoding: 'utf8', windowsHide: true })
+  }
+  const png = Buffer.from(frame.data, 'base64')
+  writeFileSync(join(home, 'start.png'), png)
+  writeFileSync(join(home, 'last.png'), png)
+  writeFileSync(join(home, 'line.wav'), silentWav())
+  const single = run({})
+  assert.equal(single.status, 0, single.stderr)
+  const double = run({ endFrame: 'last' })
+  assert.equal(double.status, 0, double.stderr)
+  const both = run({ endFrame: 'last', speech: 'line' })
+  assert.equal(both.status, 0, both.stderr)
+  const check = JSON.parse(both.stdout)
+  assert.ok(
+    check.validated && check.settings.trimGuide && check.settings.endFrame && check.settings.speechGuide,
+  )
+  assert.equal(check.inputs.endFrame, createHash('sha256').update(png).digest('hex'))
+  assert.notEqual(JSON.parse(single.stdout).fingerprint, JSON.parse(double.stdout).fingerprint)
+  assert.notEqual(JSON.parse(double.stdout).fingerprint, check.fingerprint)
+  assert.notEqual(run({ endFrame: '../last' }).status, 0)
+  assert.equal(existsSync(join(home, 'offline-frame.receipt.json')), false)
 })

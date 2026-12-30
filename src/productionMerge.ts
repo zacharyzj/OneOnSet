@@ -157,6 +157,7 @@ function checkVideo(before: Shot, current: Shot, output: Shot) {
       'voiceDirection',
       'intonation',
       'wanEndFrame',
+      'h3EndFrame',
       'keyFrame',
       's2v',
       'tierOverride',

@@ -98,6 +98,10 @@ test('镜头记录核对实际画幅、对白、表演和素材内容，字幕�
   assert.notEqual(await shotKey(p, { ...s, dubbing: { ...s.dubbing, audio: new Blob(['dry']) } }), key)
   assert.notEqual(await shotKey(p, { ...s, voiceDirection: '惊叫' }), key)
   assert.notEqual(await shotKey(p, { ...s, firstFrame: 'different' }), key)
+  const ending = await shotKey(p, { ...s, h3EndFrame: '一' })
+  assert.notEqual(ending, key)
+  assert.notEqual(ending, await shotKey(p, { ...s, h3EndFrame: '二' }))
+  assert.equal(key, await shotKey(p, { ...s, h3EndFrame: undefined }))
   assert.notEqual(await shotKey({ ...p, ratio: '16:9' }, s), key)
 })
 test('计划与观察由可信调用方标注，过滤镜外节点；按发声、动作、静景选本机模型', () => {
@@ -127,4 +131,28 @@ test('计划与观察由可信调用方标注，过滤镜外节点；按发声�
   assert.equal(plannedModel({ ...run, wanEndFrame: '雪地' }, true), wan14Model.id)
   assert.equal(plannedModel({ ...run, dubbing: s.dubbing }, true), wanSoundModel.id)
   assert.equal(plannedModel({ ...s, dubbing: { ...s.dubbing, narration: true } }), wanModel.id)
+})
+
+test('定稿恢复没有本机任务 ID，按明确依赖的上一镜底片摘要精确标记续镜', () => {
+  const original = {
+    ...base,
+    video: new Blob(['a']),
+    capture: { v: 1 as const, model: h3Model.id, outputHash: 'a'.repeat(64) },
+  }
+  const replacement = {
+    ...original,
+    video: new Blob(['b']),
+    capture: { ...original.capture, outputHash: 'b'.repeat(64) },
+  }
+  const near = {
+    ...original,
+    id: 'follow',
+    capture: { ...original.capture, previousHash: original.capture.outputHash },
+  }
+  assert.equal(changeTake([original, near], 0, replacement)[1].videoOutdated, true)
+  assert.equal(changeTake([original, near], 0, { ...original, h3EndFrame: 'new selection' })[1], near)
+  assert.equal(
+    changeTake([original, { ...near, capture: original.capture }], 0, replacement)[1].videoOutdated,
+    undefined,
+  )
 })

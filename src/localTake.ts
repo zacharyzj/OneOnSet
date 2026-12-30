@@ -1,3 +1,4 @@
+import { takeHash, takeReference } from './takeSource.ts'
 import { api } from './api.ts'
 import type { Shot, Project } from './types.ts'
 import { shotTimeline } from './shotTimeline.ts'
@@ -9,9 +10,17 @@ import type { ComfyProfile, WanBackend } from './comfyPerformance.ts'
 type Recipe = {
   fingerprint: string
   workflowHash: string
+  outputHash?: string
   inputs: Record<string, string>
   workflow?: unknown
-  environment?: { profile?: ComfyProfile | 's2v'; wanAttention?: WanBackend;engine?: 'sdcpp';engineVersion?:string;sampler?:string;steps?:number }
+  environment?: {
+    profile?: ComfyProfile | 's2v'
+    wanAttention?: WanBackend
+    engine?: 'sdcpp'
+    engineVersion?: string
+    sampler?: string
+    steps?: number
+  }
 }
 export type RenderRun = {
   id: string
@@ -25,10 +34,12 @@ export type RenderRun = {
   reason?: string
   inputKey: string
   sourceTake?: string
+  previousHash?: string
   vision: boolean
   director: string
   autoTiming: boolean
   recipe?: Recipe
+  frames?: Shot['takeFrames']
   performance: ReturnType<typeof shotTimeline>
   dialogue: string
   voice?: string
@@ -117,6 +128,8 @@ export async function shotKey(p: Project, s: Shot) {
         await blobKey(dubbing?.audio),
         dubbing?.voiceVersion,
         s.cues?.filter((c) => c.source === 'plan') ?? [],
+        // Do not change pre-existing pending run hashes when no H3 endpoint is set.
+        ...(s.h3EndFrame ? [s.h3EndFrame] : []),
       ]),
     ).buffer,
   )
@@ -130,11 +143,15 @@ export function snapshot(s: Shot): Partial<Shot> {
     videoSource,
     videoOutdated,
     videoReceipt,
+    videoHash,
     videoS2V,
     videoWanCue,
     videoWanEnd,
+    videoH3End,
     videoLightx2v,
     renderRun,
+    capture,
+    takeFrames,
     takeState,
     quality,
     timing,
@@ -153,11 +170,15 @@ export function snapshot(s: Shot): Partial<Shot> {
     videoSource,
     videoOutdated,
     videoReceipt,
+    videoHash,
     videoS2V,
     videoWanCue,
     videoWanEnd,
+    videoH3End,
     videoLightx2v,
     renderRun,
+    capture,
+    takeFrames,
     takeState,
     quality,
     timing,
@@ -251,15 +272,29 @@ export function changeTake(shots: Shot[], pos: number, replacement: Shot) {
   const before = list[pos]
   list[pos] = replacement
   const next = list[pos + 1]
-  if (
-    next?.sourceTake &&
-    next.sourceTake === before.renderRun?.id &&
-    next.sourceTake !== replacement.renderRun?.id
-  )
-    list[pos + 1] = { ...next, takeState: 'uncertain', videoOutdated: true }
+  if (next) {
+    const link = next.sourceTake,
+      digest = next.renderRun?.previousHash ?? next.capture?.previousHash
+    // A restored final cut has no task IDs. Scope invalidation to an
+    // explicitly recorded dependency, using content identity when possible.
+    const changed =
+      digest && takeHash(before)
+        ? digest === takeHash(before) && digest !== takeHash(replacement)
+        : link && link === takeReference(before) && link !== takeReference(replacement)
+    if (changed) list[pos + 1] = { ...next, takeState: 'uncertain', videoOutdated: true }
+  }
   return list
 }
 export function plannedModel(s: Shot, allowH3 = false) {
+  if (
+    allowH3 &&
+    s.h3EndFrame &&
+    !s.wanEndFrame &&
+    !s.s2v?.pose &&
+    s.s2v?.continuity !== 'previous' &&
+    s.lightx2v === undefined
+  )
+    return h3Model.id
   if (hasVisibleSpeech(s)) return wanSoundModel.id
   if (
     allowH3 &&

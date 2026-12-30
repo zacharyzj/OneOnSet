@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { h3Model, wanModel } from '../src/media.ts'
 import { testVideo } from './videoFixture.ts'
 
-async function studio(page: Page, support = false, rejectLip = false) {
+async function studio(page: Page, support = false, rejectLip = false, tail = false) {
   test.setTimeout(90000)
   page.setDefaultTimeout(12000)
   const { video, frame } = testVideo()
@@ -15,7 +15,7 @@ async function studio(page: Page, support = false, rejectLip = false) {
     localRuns: true,
     videos: {
       [wanModel.id]: { ready: true, detail: 'Wan 已就绪' },
-      [h3Model.id]: { ready: false, detail: '等待启动', h3Audio: false },
+      [h3Model.id]: { ready: false, detail: '等待启动', h3Audio: false, h3Last: false, h3LastAudio: false },
     },
     images: { 'flux-2-klein-4b': { ready: true, detail: 'Klein 可用' } },
   }
@@ -42,7 +42,13 @@ async function studio(page: Page, support = false, rejectLip = false) {
     if (path === '/api/start-comfy') {
       starts.push(route.request().postDataJSON())
       local.canStartH3 = false
-      local.videos[h3Model.id] = { ready: true, detail: 'H3 已就绪', h3Audio: support }
+      local.videos[h3Model.id] = {
+        ready: true,
+        detail: 'H3 已就绪',
+        h3Audio: support,
+        h3Last: tail,
+        h3LastAudio: support && tail,
+      }
       return reply(local)
     }
     if (path === '/api/sound-status') return reply({ speech: { ready: true, detail: '可用' } })
@@ -215,3 +221,45 @@ test('H3 本机判定尾音未收口后只重投一次，原配音和首帧及�
   expect(b.localRun.seed).toBe(a.localRun.seed)
   expect(b.refs).toEqual(a.refs)
 })
+
+for (const tail of [true, false])
+  test(
+    'H3 指定本镜尾帧 · ' + (tail ? '提交两张图后保留实际用图' : '节点不支持时阻止发送'),
+    async ({ page }) => {
+      const { click, modal, frame, requests, button } = await studio(page, false, false, tail)
+      await click('指定尾帧')
+      const ending = page.getByRole('dialog', { name: '指定镜头尾帧' })
+      await ending.locator('input[type=file]').setInputFiles({
+        name: 'end.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(frame.split(',')[1], 'base64'),
+      })
+      await ending.getByAltText('本镜尾帧').waitFor()
+      await click('应用尾帧')
+      await click('生成视频')
+      await expect(modal).toContainText('本次 H3 有 1 镜使用指定尾帧')
+      const submit = modal.getByRole('button', { name: '确认生成', exact: true })
+      if (!tail) {
+        await expect(modal).toContainText('未检测到 last_frame')
+        await expect(submit).toHaveCount(0)
+        await expect(modal.getByRole('button', { name: '检查接入' })).toBeVisible()
+        expect(requests).toHaveLength(0)
+        return
+      }
+      await submit.click()
+      await expect.poll(() => requests.length, { timeout: 25000 }).toBe(1)
+      await expect(button('停止')).toHaveCount(0, { timeout: 20000 })
+      expect(requests[0]).toMatchObject({
+        model: h3Model.id,
+        h3End: true,
+        refs: [{ data: frame }, { data: expect.stringMatching(/^data:image\//) }],
+      })
+      expect(requests[0]).not.toHaveProperty('wanEnd')
+      await click('已指定尾帧 · 更换')
+      await click('移除尾帧')
+      await expect(button('指定尾帧')).toBeVisible()
+      await page.locator('summary').filter({ hasText: '表演时间表与版本' }).click()
+      await expect(page.getByAltText('实际尾帧')).toBeVisible()
+      await expect(page.getByAltText('实际首帧')).toBeVisible()
+    },
+  )

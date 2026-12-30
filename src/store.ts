@@ -1,5 +1,6 @@
 import type { Asset, Episode, Project, Shot, Style } from './types.ts'
 import { readDataURL } from './importFiles.ts'
+import { legacyCutFields } from './takeSource.ts'
 import { restoredMediaAgents } from './media.ts'
 import { stampVoice, scriptChanged } from './shotTimeline.ts'
 import { markLegacyPreviews } from './videoSource.ts'
@@ -30,7 +31,7 @@ async function transaction<T>(
   })
 }
 
-type FrameKey = 'firstFrame' | 'keyFrame' | 'wanEndFrame'
+type FrameKey = (typeof frameKeys)[number]
 type StoredShot = Omit<Shot, FrameKey> & Partial<Record<FrameKey, string | Blob>>
 type EpisodeWith<S> = Omit<Episode, 'shots'> & { shots: S[] }
 type Stored = Omit<Project, 'assets' | 'episodes'> & {
@@ -51,7 +52,7 @@ function rememberCheckpoint(p: Project, ledger?: WorkflowLedger) {
 }
 const images = new WeakMap<Asset, Blob>()
 const frames = new WeakMap<Shot, Partial<Record<FrameKey, { url: string; blob: Blob }>>>()
-const frameKeys = ['firstFrame', 'keyFrame', 'wanEndFrame'] as const
+const frameKeys = ['firstFrame', 'keyFrame', 'wanEndFrame', 'h3EndFrame'] as const
 const seen = new Map<string, string>()
 
 // Process a few large first frames at a time. Script history contains text-only snapshots.
@@ -67,7 +68,7 @@ async function mapShots<S, T>(episodes: EpisodeWith<S>[], convert: (s: S) => Pro
 }
 
 async function restoreShot(stored: StoredShot): Promise<Shot> {
-  const { firstFrame, keyFrame, wanEndFrame, ...rest } = stored
+  const { firstFrame, keyFrame, wanEndFrame, h3EndFrame, ...rest } = stored
   const shot: Shot = rest
   if (
     shot.dubbing &&
@@ -86,12 +87,12 @@ async function restoreShot(stored: StoredShot): Promise<Shot> {
       cache[name] = { url, blob: value }
     } else if (value) shot[name] = value
   }
-  if (firstFrame || keyFrame || wanEndFrame) frames.set(shot, cache)
+  if (firstFrame || keyFrame || wanEndFrame || h3EndFrame) frames.set(shot, cache)
   return shot
 }
 
 async function storeShot(shot: Shot): Promise<StoredShot> {
-  if (!shot.firstFrame && !shot.keyFrame && !shot.wanEndFrame) return shot
+  if (!frameKeys.some((name) => shot[name])) return shot
   const stored: StoredShot = { ...shot }
   const cache = frames.get(shot) ?? {}
   for (const name of frameKeys) {
@@ -144,7 +145,11 @@ async function hydrate({
     ...project,
     mediaAgents: restoredMediaAgents(project, videoDefaultsVersion),
     assets: restored,
-    episodes: await mapShots(episodes, restoreShot),
+    episodes: await mapShots(episodes, (s) =>
+      restoreShot(
+        project.cutId || / · 成片（归档恢复）/.test(project.title) ? { ...s, ...legacyCutFields(s) } : s,
+      ),
+    ),
   }
 }
 
@@ -169,6 +174,14 @@ export async function restoreArchive(input: ArchiveProject, signal: AbortSignal)
   const { sourceProjectId, cutId, scriptReview, ...rest } = input
   const record = {
     ...rest,
+    ...(cutId
+      ? {
+          episodes: rest.episodes.map((e) => ({
+            ...e,
+            shots: e.shots.map((s) => ({ ...s, ...legacyCutFields(s) })),
+          })),
+        }
+      : {}),
     id: crypto.randomUUID(),
     updated: Date.now(),
     title: input.title + '（归档恢复）',

@@ -13,6 +13,7 @@ import {
   type RenderRun,
 } from './localTake.ts'
 import { prepareVoiceForVideo, shotTimeline } from './shotTimeline.ts'
+import { frameBlob, takeHash, takeReference } from './takeSource.ts'
 import { h3ContinueFrame } from './h3Continuity.ts'
 import { physicalCue } from './physicalContinuity.ts'
 import { performedMotion, voiceStages } from './voiceDirection.ts'
@@ -406,10 +407,12 @@ async function produce(
     let video: Blob
     let videoWanCue: string | undefined
     let videoWanEnd: boolean | undefined
+    let videoH3End: boolean | undefined
     let controls: Awaited<ReturnType<typeof wanInputs>> | undefined
     let prompt = ''
     let continued = false
     let run = recovered
+    let sent: Shot['takeFrames']
     let submit: ((reason?: string) => Promise<Blob>) | undefined
     let base = original
     if (!recovered && provider === 'comfyui' && agent.model === wanSoundModel.id) {
@@ -546,6 +549,9 @@ async function produce(
         if (provider === 'comfyui' && supportsLightX2V(agent) && shot.wanEndFrame) {
           refs.push({ type: 'image', name: '指定尾帧', data: shot.wanEndFrame })
           videoWanEnd = true
+        } else if (provider === 'comfyui' && agent.model === h3Model.id && shot.h3EndFrame) {
+          refs.push({ type: 'image', name: '指定尾帧', data: shot.h3EndFrame })
+          videoH3End = true
         }
         prompt = source.direction!.motion
         if (provider === 'comfyui' && step.frameCheck && !shot.videoPrompt?.trim()) {
@@ -577,6 +583,7 @@ async function produce(
       signal.throwIfAborted()
       refs = await mediaRefs(refs)
       signal.throwIfAborted()
+      if (provider === 'comfyui') sent = { first: frameBlob(refs[0]?.data), end: frameBlob(refs[1]?.data) }
       if (provider === 'comfyui' && step.durable && hooks?.onLocalRun) {
         const seed = step.localSeed ?? newSeed()
         const prev = episode.shots[pos - 1]
@@ -592,6 +599,13 @@ async function produce(
                 poseStrength: controls.poseStrength,
               }
             : undefined
+          const upstream = continued
+            ? prev
+            : v?.motion
+              ? prev?.video === previousMotion(shot, prev)
+                ? prev
+                : prev?.lastApproved
+              : undefined
           run = {
             id,
             seed,
@@ -604,14 +618,10 @@ async function produce(
             attempt: reason ? 1 : 0,
             reason,
             parent: previousId,
-            sourceTake: continued
-              ? prev?.renderRun?.id
-              : v?.motion
-                ? prev?.video === previousMotion(shot, prev)
-                  ? prev?.renderRun?.id
-                  : prev?.lastApproved?.renderRun?.id
-                : undefined,
+            sourceTake: takeReference(upstream),
+            previousHash: takeHash(upstream),
             inputKey: await shotKey(p, source),
+            frames: sent,
             performance: shotTimeline(source),
             dialogue: source.dialogue,
             voice: source.dubbing?.voice,
@@ -631,7 +641,7 @@ async function produce(
             autoTiming: (step.autoTiming ?? shot.autoTiming) !== false,
             direction: source.direction,
             lightx2v: sampling.lightx2v,
-            end: videoWanEnd,
+            end: videoWanEnd || videoH3End,
             cue: videoWanCue,
             controls: v,
             h3Continued: continued || undefined,
@@ -656,6 +666,7 @@ async function produce(
               s2v: controls,
               h3Speech,
               wanEnd: videoWanEnd,
+              h3End: videoH3End,
               prompt,
               ratio: p.ratio,
               seconds: shot.seconds,
@@ -680,6 +691,7 @@ async function produce(
                 ...(controls ? { s2v: controls } : {}),
                 ...(h3Speech ? { h3Speech } : {}),
                 ...(videoWanEnd ? { wanEnd: true } : {}),
+                ...(videoH3End ? { h3End: true } : {}),
                 prompt,
                 ratio: p.ratio,
                 seconds: shot.seconds,
@@ -691,9 +703,11 @@ async function produce(
     const changed = !!(
       recovered &&
       (recovered.inputKey !== (await shotKey(p, original)) ||
-        (recovered.sourceTake && recovered.sourceTake !== episode.shots[pos - 1]?.renderRun?.id))
+        (recovered.sourceTake && recovered.sourceTake !== takeReference(episode.shots[pos - 1])))
     )
     for (;;) {
+      const localModel =
+        provider === 'comfyui' && !run ? comfyVideoModels.find((m) => m.id === agent.model) : undefined
       let rendered: Shot = {
         ...source,
         video,
@@ -710,6 +724,7 @@ async function produce(
           : undefined,
         videoWanCue,
         videoWanEnd,
+        videoH3End,
         synced: undefined,
         timing: undefined,
         autoTiming: step.autoTiming ?? shot.autoTiming,
@@ -720,6 +735,22 @@ async function produce(
         videoOutdated: undefined,
         quality: undefined,
         renderRun: run,
+        videoHash: run?.recipe?.outputHash,
+        capture: localModel
+          ? {
+              v: 1,
+              model: localModel.id,
+              resolution: agent.resolution,
+              lightx2v: sampling.lightx2v,
+              end: videoWanEnd || videoH3End,
+              continued: continued || undefined,
+              audio: localModel.id === h3Model.id ? !!h3Speech : undefined,
+              outputHash: await blobKey(video),
+              frameHash: await blobKey(sent?.first),
+              endFrameHash: await blobKey(sent?.end),
+            }
+          : undefined,
+        takeFrames: run ? undefined : sent,
         pendingRun: run,
         sourceTake: run?.sourceTake,
         takeState: run ? 'pending' : undefined,
@@ -730,7 +761,8 @@ async function produce(
               videoS2V: run.controls,
               videoLightx2v: run.lightx2v,
               videoWanCue: run.cue,
-              videoWanEnd: run.end,
+              videoWanEnd: run.model === h3Model.id ? undefined : run.end,
+              videoH3End: run.model === h3Model.id ? run.end : undefined,
             }
           : {}),
       }

@@ -30,7 +30,7 @@ export type PostVideo<T = Blob> = {
   seconds: number
   faceReport?: FaceReport
 }
-export type ProcessedShot = Effects & PostVideo
+export type ProcessedShot = Effects & PostVideo & { operationsKnown?: boolean; cutHash?: string }
 
 export function faceStrength(settings?: Effects) {
   const strength = settings?.faceStrength
@@ -49,7 +49,13 @@ export function postSettings(source?: Effects): Effects {
 }
 
 export function syncEnhancement(post: ProcessedShot | undefined, settings: Effects) {
-  if (!post?.interpolate || !post.upscale || !!post.deflicker !== !!settings.deflicker) return
+  if (
+    post?.operationsKnown === false ||
+    !post?.interpolate ||
+    !post.upscale ||
+    !!post.deflicker !== !!settings.deflicker
+  )
+    return
   if (!!post.restoreFaces !== !!settings.restoreFaces) return
   if (settings.restoreFaces && faceStrength(post) !== faceStrength(settings)) return
   return post
@@ -103,7 +109,14 @@ export function removeLipSync(s: Shot): Partial<Shot> {
   return { synced: undefined, lipSync: undefined, processed: cleanEnhancement(s), timing: undefined }
 }
 
-export function postSummary(post: ProcessedShot) {
+export function postSummary(post: ProcessedShot, edit?: import('./takeSource.ts').TakeSource['edit']) {
+  if (post.operationsKnown === false)
+    return [
+      '已剪辑',
+      post.width + '×' + post.height,
+      +post.fps.toFixed(2) + ' fps',
+      edit?.superres && post.cutHash === edit.cutHash ? '已超分' : '后期参数未记录',
+    ].join(' · ')
   return [
     post.restoreFaces &&
       (skippedFaceRepair(post.faceReport)

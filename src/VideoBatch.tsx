@@ -1,3 +1,4 @@
+import { takeSource } from './takeSource.ts'
 import { voiceIssue } from './shotTimeline.ts'
 import { hasVisibleSpeech, previousMotion, soundIssue } from './wanSound.ts'
 import { useEffect, useRef, useState } from 'react'
@@ -11,6 +12,7 @@ import {
   comfyVideoIssue,
   comfyVideoStatus,
   h3Inputs,
+  h3EndIssue,
   h3AudioStatus,
   h3Model,
   shotVideoAgent,
@@ -218,6 +220,10 @@ export function VideoBatch({
   )
   const canGuideH3 = !!(h3Status?.ready && h3Status.h3Audio && h3Voices.size)
   const sendH3 = canGuideH3 && guideH3
+  const h3Ends = h3Shots.filter(({ shot }) => !!shot.h3EndFrame)
+  const h3EndingIssue = h3Ends.length
+    ? h3EndIssue(h3Status, sendH3 && h3Ends.some((i) => h3Voices.has(i)))
+    : undefined
   const issue = chosen
     .map(({ shot, label }) => {
       const error = shot.pendingRun
@@ -232,7 +238,7 @@ export function VideoBatch({
     .find(Boolean)
   const blockedSeed =
     durable &&
-    ((seedMode === 'repeat' && localItems.some(({ shot }) => !shot.renderRun)) ||
+    ((seedMode === 'repeat' && localItems.some(({ shot }) => takeSource(shot)?.seed === undefined)) ||
       (seedMode === 'fixed' && (!/^\d+$/.test(seed) || !Number.isSafeInteger(Number(seed)))))
   const blockedControl = local
     ? chosen
@@ -265,7 +271,7 @@ export function VideoBatch({
     )
   })
   const missingAgent = selectedAgents.find((a) => !mediaReady(a, 'video', connections))
-  const unavailable = !!missingAgent || missingEndNode
+  const unavailable = !!missingAgent || missingEndNode || !!h3EndingIssue
   const failing = missingAgent ?? agent
   const noKlein = frames > 0 && !state?.images?.['flux-2-klein-4b']?.ready
   const start14 = supportsLightX2V(failing) && state?.canStart14
@@ -304,7 +310,7 @@ export function VideoBatch({
           localSeed:
             durableJob && seedMode !== 'random'
               ? seedMode === 'repeat'
-                ? item.shot.renderRun?.seed
+                ? takeSource(item.shot)?.seed
                 : Number(seed)
               : undefined,
           vision: provider !== 'demo' && visualDirector,
@@ -523,7 +529,12 @@ export function VideoBatch({
                     {profile.provider === 'customVideo' && tasks.records.has(shot.id)
                       ? '已关联任务'
                       : clipLabel(shot)}{' '}
-                    · {shot.seconds} 秒{supportsLightX2V(profile) && shot.wanEndFrame && ' · 首尾帧'}
+                    · {shot.seconds} 秒
+                    {profile.provider === 'comfyui' &&
+                      (modelFor(shot) === h3Model.id
+                        ? shot.h3EndFrame
+                        : modelFor(shot) === wan14Model.id && shot.wanEndFrame) &&
+                      ' · 首尾帧'}
                     {supportsLightX2V(profile) && (profile.lightx2v ? ' · 加速 4 步' : ' · 标准 20 步')}
                   </small>
                 </label>
@@ -758,11 +769,18 @@ export function VideoBatch({
                       : !h3Voices.size
                         ? '未找到画内配音，可先到「配音与配乐」生成对白。'
                         : !sendH3
-                          ? '本次仅使用首帧和文字提示。'
+                          ? h3Ends.length
+                            ? '本次不发送配音。'
+                            : '本次仅使用首帧和文字提示。'
                           : '仅将画内对白干声送到本机，跳过旁白、配乐和环境声。'}
                     后期继续使用原音轨，可同步口型。
                   </small>
                 </>
+              )}
+              {h3Ends.length > 0 && (
+                <small>
+                  本次 H3 有 {h3Ends.length} 镜使用指定尾帧。指定尾帧控制本镜结束画面，前镜接续只影响起点。
+                </small>
               )}
               {i2v &&
                 localItems.some(({ shot }) => supportsLightX2V(configured(shot)) && shot.wanEndFrame) && (
@@ -858,7 +876,13 @@ export function VideoBatch({
               ) : (
                 <small>没有匹配的可用素材图，首帧将按分镜文字合成。需要固定造型时请先配图或指定首帧。</small>
               )}
-              {i2v && focus.shot.wanEndFrame && (
+              {modelFor(focus.shot) === h3Model.id && focus.shot.h3EndFrame && (
+                <span>
+                  <img src={focus.shot.h3EndFrame} alt="指定尾帧预览" />
+                  H3 指定尾帧
+                </span>
+              )}
+              {i2v && modelFor(focus.shot) === wan14Model.id && focus.shot.wanEndFrame && (
                 <span>
                   <img src={focus.shot.wanEndFrame} alt="指定尾帧预览" />
                   指定尾帧
@@ -916,13 +940,15 @@ export function VideoBatch({
                 ? '本机 ComfyUI 尚未启动。启动后请核对任务，再确认生成。'
                 : unavailable
                   ? failing.provider === 'comfyui'
-                    ? missingEndNode
-                      ? '本机缺少首尾帧节点 WanFirstLastFrameToVideo。请更新 ComfyUI 或移除指定尾帧。'
-                      : wanLabel(failing.model) +
-                        ' · ' +
-                        (failing.resolution || '480p') +
-                        ' · ' +
-                        comfyVideoIssue(state, failing.model, failing.lightx2v)
+                    ? h3EndingIssue && !missingAgent
+                      ? h3EndingIssue
+                      : missingEndNode
+                        ? '本机缺少首尾帧节点 WanFirstLastFrameToVideo。请更新 ComfyUI 或移除指定尾帧。'
+                        : wanLabel(failing.model) +
+                          ' · ' +
+                          (failing.resolution || '480p') +
+                          ' · ' +
+                          comfyVideoIssue(state, failing.model, failing.lightx2v)
                     : failing.provider === 'customVideo'
                       ? connections?.media?.customVideo?.detail || '请先配置视频 API。'
                       : '当前视频服务不可用。'

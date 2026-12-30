@@ -190,7 +190,11 @@ async function probe(
         return { port, ready: false, detail: '请更新 ComfyUI，H3 节点缺少首帧输入。' }
       const vae = info.VAELoader.input.required.vae_name
       const files = Array.isArray(vae?.[0]) ? vae[0] : vae?.[1]?.options
+      const h3Last = !!(input.optional?.last_frame ?? input.required?.last_frame)
       const guide = info.MiniMaxH3AddGuide?.input
+      const h3TrimGuide =
+        h3Last &&
+        ['image', 'vae', 'frame_idx'].every((key) => !!(guide?.optional?.[key] ?? guide?.required?.[key]))
       const h3Audio =
         h3AudioNodes.every((name) => !!info[name]?.input) &&
         ['audio', 'audio_vae'].every((key) => !!(guide?.optional?.[key] ?? guide?.required?.[key])) &&
@@ -200,7 +204,15 @@ async function probe(
         port,
         ready: true,
         h3Audio,
-        detail: '本机端口 ' + port + ' · 8 步 · 24 fps · ' + (h3Audio ? '支持配音引导' : '仅无声'),
+        h3Last,
+        h3TrimGuide,
+        h3LastAudio: h3Last && h3Audio,
+        detail:
+          '本机端口 ' +
+          port +
+          ' · 8 步 · 24 fps · ' +
+          (h3Audio ? '支持配音引导' : '仅无声') +
+          (h3Last ? ' · 支持指定尾帧' : ''),
       }
     }
     if (sound) {
@@ -276,6 +288,7 @@ export async function comfyStatus(
   parent?: AbortSignal,
   env?: Map<Port, Environment>,
   preferH3Audio = false,
+  preferH3End = false,
 ): Promise<ComfyStatus> {
   parent?.throwIfAborted()
   const timeout = AbortSignal.timeout(12_000)
@@ -297,18 +310,31 @@ export async function comfyStatus(
       const states = (id === h3Model.id ? [services[2], ...results] : results).map((r) => r?.videos?.[id])
       if (id === h3Model.id) {
         const guided = states.find((s) => s?.ready && s.h3Audio)
-        if (preferH3Audio && guided) return [id, guided]
+        const endpoints = states.filter((s) => s?.ready && s.h3Last)
+        const last = endpoints.find((s) => s?.h3TrimGuide) ?? endpoints[0]
+        const together =
+          endpoints.find((s) => s?.h3TrimGuide && s.h3Audio) ?? endpoints.find((s) => s?.h3Audio)
+        // A composite status is for display only. Never send attachments
+        // unless one real port can honor the whole request.
+        if (preferH3Audio || preferH3End) {
+          const exact = preferH3Audio && preferH3End ? together : preferH3End ? last : guided
+          return [id, exact ?? best(states)]
+        }
         const selected = best(states)
-        if (guided && selected !== guided)
-          return [
-            id,
-            {
-              ...selected,
-              h3Audio: true,
-              detail: '本机端口 ' + selected.port + ' · 8 步 · 24 fps · 配音引导使用端口 ' + guided.port,
-            },
-          ]
-        return [id, { ...selected, h3Audio: !!guided }]
+        let detail = selected.detail
+        if (guided && selected !== guided) detail += ' · 配音引导使用端口 ' + guided.port
+        if (last && selected !== last) detail += ' · 指定尾帧使用端口 ' + last.port
+        return [
+          id,
+          {
+            ...selected,
+            detail,
+            h3Audio: !!guided,
+            h3Last: !!last,
+            h3LastAudio: !!together,
+            h3TrimGuide: !!last?.h3TrimGuide,
+          },
+        ]
       }
       if (id === wanSoundModel.id) {
         // Prefer the dedicated S2V instance only for that model. Never
@@ -447,7 +473,8 @@ async function execute(
     throw Error('MiniMax H3 仅支持标准图生视频请求。')
   if (h3) h3Dimensions(input)
   if (input.lightx2v && model.id !== wan14Model.id) throw Error('LightX2V 仅适用于 Wan 2.2 I2V A14B。')
-  if (input.endFrame && model.id !== wan14Model.id) throw Error('仅 Wan 2.2 I2V A14B 支持指定尾帧。')
+  if (input.endFrame && model.id !== wan14Model.id && !h3)
+    throw Error('仅 Wan 2.2 I2V A14B 和 MiniMax H3 支持指定尾帧。')
   if (model.id === wan14Model.id && !input.frame)
     throw Error('Wan 2.2 I2V A14B 需要一张首帧，请先设置首帧或使用 FLUX.2 Klein 自动合成。')
   const s2v = model.id === wanSoundModel.id
@@ -456,7 +483,7 @@ async function execute(
   if (!s2v && input.s2v !== undefined) throw Error('仅本机 S2V 接收音频与姿态。')
   const controls = s2v ? checkedSoundInput(input.s2v, input.seconds) : undefined
   const env = new Map<Port, Environment>()
-  const snapshot = await comfyStatus(signal, env, input.h3Speech !== undefined)
+  const snapshot = await comfyStatus(signal, env, input.h3Speech !== undefined, h3 && !!input.endFrame)
   const state = input.lightx2v ? snapshot?.lightx2v : snapshot?.videos?.[model.id]
   signal.throwIfAborted()
   if (!smoke && !input.requireOptimizedSound) {
@@ -465,6 +492,10 @@ async function execute(
   }
   const port = ports.find((n) => n === state?.port)
   if (!state?.ready || !port) throw Error(state?.detail || unavailable)
+  if (h3 && input.endFrame && input.h3Speech !== undefined && !state.h3LastAudio)
+    throw Error('H3 指定尾帧和配音引导需要同一端口同时支持，请关闭其中一项或更新服务。')
+  if (h3 && input.endFrame && !state.h3Last)
+    throw Error('本机 MiniMax H3 缺少 last_frame 输入，请更新 ComfyUI 或移除本镜尾帧。')
   if (input.h3Speech !== undefined && !state.h3Audio)
     throw Error(
       'H3 配音引导需要同一端口支持 MiniMaxH3AddGuide、LoadAudio 和 ' + h3AudioVae + '，已停止提交。',
@@ -475,7 +506,7 @@ async function execute(
   const profile = snapshot.managed?.port === port ? snapshot.managed.profile : undefined
   if (environment && profile) environment.profile = profile
   if (environment) environment.soundOptimized = state.soundOptimized
-  if (input.endFrame && !state.firstLast)
+  if (input.endFrame && !h3 && !state.firstLast)
     throw Error('当前 ComfyUI 缺少 WanFirstLastFrameToVideo，请更新组件或关闭本镜尾帧。')
   if (controls && (controls.speechStrength || controls.poseStrength) && !state.wanDeltas)
     throw Error('请运行 npm run comfy:s2v 安装权重增量，或将权重恢复为原始值。')
@@ -483,6 +514,7 @@ async function execute(
   await prepareInstance(port)
   const token = randomUUID()
   const image = input.frame ? await upload(port, input.frame, token, signal) : undefined
+  const endImage = input.endFrame ? await upload(port, input.endFrame, randomUUID(), signal) : undefined
   if (h3 && image) {
     const audio =
       input.h3Speech === undefined
@@ -490,6 +522,8 @@ async function execute(
         : await upload(port, { mime_type: 'audio/wav', data: input.h3Speech }, randomUUID(), signal)
     const graph = h3Workflow({
       image,
+      endImage,
+      trimGuide: state.h3TrimGuide,
       audio,
       prefix: 'muxu/' + token,
       prompt: input.prompt,
@@ -501,7 +535,6 @@ async function execute(
     await assertH3Idle(env, signal)
     return submit(port, token, graph, signal, false, observer, environment)
   }
-  const endImage = input.endFrame ? await upload(port, input.endFrame, randomUUID(), signal) : undefined
   if (controls && image) {
     const send = (data: string, mime_type = 'image/png') =>
       upload(port, { mime_type, data }, randomUUID(), signal)

@@ -1,6 +1,7 @@
 // node scripts/h3-trial.mjs .local/jobs/h3-example.json [--render]
 // { "frame":"r1-frame", "ratio":"9:16", "resolution":"576p", "seconds":3, "prompt":"...", "seed":3771094 }
 // Resolution defaults to 480p. Change the trial name for each sampling size.
+// Optional "endFrame":"end" uses end.png as the independent end reference.
 // Optional "speech":"line" guides motion with line.wav. The MP4 itself stays silent.
 // The default is offline validation. Re-run --render with the same JSON to retrieve an interrupted job.
 import { createHash, randomUUID } from 'node:crypto'
@@ -40,25 +41,33 @@ if (
   typeof config !== 'object' ||
   Array.isArray(config) ||
   Object.keys(config).some(
-    (key) => !['frame', 'ratio', 'resolution', 'seconds', 'prompt', 'seed', 'speech'].includes(key),
+    (key) =>
+      !['frame', 'endFrame', 'ratio', 'resolution', 'seconds', 'prompt', 'seed', 'speech'].includes(key),
   )
 )
-  throw Error('H3 试验仅接受 frame、ratio、resolution、seconds、prompt、seed 和可选的 speech。')
-const { frame, ratio = '9:16', resolution = '480p', seconds = 3, prompt, seed, speech } = config
-if (!validName(frame)) throw Error('frame 请填写同目录的 PNG 文件名，不含路径或扩展名。')
+  throw Error(
+    'H3 试验仅接受 frame、ratio、resolution、seconds、prompt、seed，以及可选的 endFrame 和 speech。',
+  )
+const { frame, endFrame, ratio = '9:16', resolution = '480p', seconds = 3, prompt, seed, speech } = config
 if (typeof ratio !== 'string') throw Error('请填写有效的画面比例，例如 9:16。')
 if (typeof prompt !== 'string' || !prompt.trim()) throw Error('缺少 prompt。')
 if (!Number.isSafeInteger(seed) || seed < 0) throw Error('seed 请填写非负安全整数。')
-const png = read(join(dir, frame + '.png'), 12 * 1024 ** 2)
-if (
-  png.length < 57 ||
-  png.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452' ||
-  !png.readUInt32BE(16) ||
-  !png.readUInt32BE(20) ||
-  !png.includes('IDAT') ||
-  png.toString('hex', png.length - 12) !== '0000000049454e44ae426082'
-)
-  throw Error('首帧 PNG 文件不完整。')
+function readFrame(value, key) {
+  if (!validName(value)) throw Error(key + ' 请填写同目录的 PNG 文件名，不含路径或扩展名。')
+  const png = read(join(dir, value + '.png'), 12 * 1024 ** 2)
+  if (
+    png.length < 57 ||
+    png.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452' ||
+    !png.readUInt32BE(16) ||
+    !png.readUInt32BE(20) ||
+    !png.includes('IDAT') ||
+    png.toString('hex', png.length - 12) !== '0000000049454e44ae426082'
+  )
+    throw Error((key === 'frame' ? '首帧' : '尾帧') + ' PNG 文件不完整。')
+  return png
+}
+const png = readFrame(frame, 'frame')
+const end = endFrame === undefined ? undefined : readFrame(endFrame, 'endFrame')
 function readSpeech(prefix) {
   if (!validName(prefix)) throw Error('speech 请填写同目录的 WAV 文件名，不含路径或扩展名。')
   const wav = read(join(dir, prefix + '.wav'), 1024 ** 2)
@@ -72,6 +81,7 @@ const request = {
   resolution,
   prompt,
   frame: { mime_type: 'image/png', data: png.toString('base64') },
+  ...(end ? { endFrame: { mime_type: 'image/png', data: end.toString('base64') } } : {}),
   ...(h3Speech ? { h3Speech } : {}),
 }
 
@@ -80,7 +90,9 @@ function profile(workflow) {
   const nodes = Object.values(workflow ?? {})
   const inputs = (type) => nodes.find((node) => node.class_type === type)?.inputs
   const source = (link) => (Array.isArray(link) && link[1] === 0 ? workflow[link[0]] : undefined)
-  const guide = source(inputs('BasicGuider')?.conditioning)
+  const finalGuide = source(inputs('BasicGuider')?.conditioning)
+  const trim = finalGuide?.class_type === 'MiniMaxH3AddGuide' && !!finalGuide.inputs.image
+  const guide = trim ? source(finalGuide.inputs.positive) : finalGuide
   const vae = source(guide?.inputs.audio_vae)
   if (
     h3Speech
@@ -88,7 +100,7 @@ function profile(workflow) {
         source(guide.inputs.audio)?.class_type !== 'LoadAudio' ||
         vae?.class_type !== 'VAELoader' ||
         vae.inputs.vae_name !== h3AudioVae
-      : inputs('MiniMaxH3AddGuide') || inputs('LoadAudio')
+      : guide?.class_type !== 'MiniMaxH3ImageToVideo' || inputs('LoadAudio')
   )
     throw Error('H3 工作流与本次试验的语音引导设置不符。')
   const fps = inputs('CreateVideo')?.fps
@@ -99,6 +111,21 @@ function profile(workflow) {
   const { w, h, width, height } = h3Dimensions(request)
   const sampledFrames = sample?.length
   const frames = inputs('ImageFromBatch')?.length
+  const last = source(sample?.last_frame)
+  if (
+    end
+      ? last?.class_type !== 'ImageScale' ||
+        last.inputs.width !== width ||
+        last.inputs.height !== height ||
+        source(last.inputs.image)?.class_type !== 'LoadImage'
+      : sample?.last_frame !== undefined
+  )
+    throw Error('H3 工作流与指定尾帧不匹配。')
+  if (
+    trim &&
+    (!end || source(finalGuide.inputs.image) !== last || finalGuide.inputs.frame_idx !== frames - 1)
+  )
+    throw Error('H3 最后一帧的图像引导与保留帧数不匹配。')
   if (
     fps !== 24 ||
     steps !== 8 ||
@@ -129,12 +156,14 @@ function profile(workflow) {
     sampledFrames,
     frames,
     audio: false,
+    ...(end ? { endFrame: true, trimGuide: !!trim } : {}),
     ...(h3Speech ? { speechGuide: true } : {}),
   }
 }
 const settings = profile(
   h3Workflow({
     image: 'frame.png',
+    ...(end ? { endImage: 'end.png', trimGuide: true } : {}),
     prefix: 'muxu/trial',
     prompt,
     ratio,
@@ -148,6 +177,8 @@ const settings = profile(
 process.env.MUXU_STUDIO_HOME = join(dir, '.h3-trial')
 const { describeLocalVideo } = await import('../server/local-video.ts')
 const { fingerprint, inputs } = describeLocalVideo(request, seed)
+if (inputs.frame !== sha(png) || inputs.endFrame !== (end ? sha(end) : undefined))
+  throw Error('H3 首尾帧摘要与试验输入不一致。')
 if (h3Speech && inputs.speech !== sha(Buffer.from(h3Speech, 'base64')))
   throw Error('当前本机服务未记录 H3 引导音频摘要，已停止试验。')
 const previous = existsSync(receiptFile) ? json(receiptFile) : undefined
@@ -225,9 +256,10 @@ async function render() {
     } while (result.state === 'pending')
     if (!result.video) throw Error(result.detail + ' 已保留记录，未重复提交。')
   } else {
-    const status = (await comfyStatus(signal, undefined, !!h3Speech)).videos?.[request.model]
+    const status = (await comfyStatus(signal, undefined, !!h3Speech, !!end)).videos?.[request.model]
     if (!status?.ready || !ports.includes(status.port))
       throw Error(status?.detail || '未检测到已运行的本机 H3 服务，请检查 8191、8000 或 8188 端口。')
+    if (end && !status.h3Last) throw Error('当前 H3 实例未提供 last_frame 输入，未提交任务。')
     if (h3Speech && status.h3Audio !== true)
       throw Error('当前 H3 实例缺少语音引导节点或音频 VAE，未提交任务。')
     await idle(status.port, signal)
@@ -242,6 +274,8 @@ async function render() {
   if (
     state !== 'done' ||
     recipe?.fingerprint !== fingerprint ||
+    recipe.inputs?.frame !== inputs.frame ||
+    recipe.inputs?.endFrame !== inputs.endFrame ||
     recipe.inputs?.speech !== inputs.speech ||
     recipe.outputHash !== sha(bytes) ||
     !ports.includes(port) ||

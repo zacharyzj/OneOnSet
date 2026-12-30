@@ -1,3 +1,5 @@
+import { validReview } from './review.ts'
+import { validSourceData } from './takeSource.ts'
 import type { ArchiveProject } from './store.ts'
 
 export function check(condition: unknown, reason = '归档结构无效或不完整，未写入项目。'): asserts condition {
@@ -57,6 +59,7 @@ function scripts(data: unknown) {
   for (const e of data.episodes) {
     strings(e, ['title', 'outline', 'body'])
     check(Array.isArray(e.shots))
+    if (e.reviewBook !== undefined) check(validReview(e.reviewBook))
     for (const s of e.shots) {
       strings(s, ['id', 'scene', 'description', 'camera', 'dialogue'])
       check(
@@ -64,7 +67,28 @@ function scripts(data: unknown) {
           s.characters.every((c: unknown) => typeof c === 'string') &&
           Number.isFinite(s.seconds),
       )
-      for (const k of ['firstFrame', 'keyFrame', 'wanEndFrame']) image(s[k])
+      for (const k of ['firstFrame', 'keyFrame', 'wanEndFrame', 'h3EndFrame']) image(s[k])
+      for (const take of [s, s.alternative, s.lastApproved]) {
+        if (!take) continue
+        row(take)
+        if (take.capture !== undefined) check(validSourceData(take.capture))
+        for (const frames of [
+          take.takeFrames,
+          (take.renderRun as { frames?: unknown })?.frames,
+          (take.pendingRun as { frames?: unknown })?.frames,
+        ]) {
+          if (frames === undefined) continue
+          row(frames)
+          for (const [k, v] of Object.entries(frames))
+            check(
+              (k === 'first' || k === 'end') &&
+                (v === undefined ||
+                  (v instanceof Blob &&
+                    v.size <= 18 * 1024 ** 2 &&
+                    /^image\/(?:png|jpe?g|webp)$/i.test(v.type))),
+            )
+        }
+      }
       for (const k of ['video', 'synced']) check(s[k] === undefined || s[k] instanceof Blob)
     }
   }

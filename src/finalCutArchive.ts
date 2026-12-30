@@ -3,6 +3,8 @@ import type { Project, Shot } from './types.ts'
 import { readCutForArchive } from './cutImport.ts'
 import { check } from './archiveValidation.ts'
 import { inspectFinalCut, type FinalCutInfo } from './finalCutInfo.ts'
+import { legacyCutFields, takeFrames, takeSource } from './takeSource.ts'
+import { h3Model, wan14Model } from './media.ts'
 import { exportTake } from './cutSelection.ts'
 import { playable } from './sound.ts'
 import { assetsForShot } from './shotAssets.ts'
@@ -47,6 +49,9 @@ export function currentCutSnapshot(p: ArchiveProject): ArchiveProject {
   const cast = new Set<string>()
   const episodes = project.episodes.map((e, index) => ({
     ...e,
+    // Review notes may refer to rejected versions or unrelated local masters.
+    // They belong to a complete project backup, not to the selected cut.
+    reviewBook: undefined,
     shots: e.shots.map((s, i) => {
       // Stored images can be Blobs. Take selection reads video fields and leaves images untouched.
       const picked = exportTake(s as Shot)
@@ -73,7 +78,28 @@ export function currentCutSnapshot(p: ArchiveProject): ArchiveProject {
         frameReview,
         ...shot
       } = picked
-      return shot
+      const capture = takeSource(picked)
+      const frames = takeFrames(picked)
+      const end = capture?.end ? frames?.end : undefined
+      const selectedEarlier = picked.video !== s.video
+      return {
+        ...shot,
+        ...(project.cutId ? legacyCutFields(picked) : {}),
+        capture,
+        ...(selectedEarlier
+          ? { h3EndFrame: s.lastApproved?.h3EndFrame, wanEndFrame: s.lastApproved?.wanEndFrame }
+          : {}),
+        // New records keep the transmitted images even after the editor's
+        // next-render controls change. Older cuts keep their existing fields.
+        ...(frames
+          ? {
+              takeFrames: { first: frames.first, end },
+              firstFrame: frames.first ?? shot.firstFrame,
+              h3EndFrame: capture?.model === h3Model.id ? end : undefined,
+              wanEndFrame: capture?.model === wan14Model.id ? end : undefined,
+            }
+          : {}),
+      }
     }),
   }))
   check(
@@ -82,7 +108,7 @@ export function currentCutSnapshot(p: ArchiveProject): ArchiveProject {
   )
   for (const episode of episodes) {
     for (const [i, shot] of episode.shots.entries()) {
-      if (shot.ambience && !activeAmbience(episode, i)) delete shot.ambience
+      if (shot.ambience && !activeAmbience(episode as Project['episodes'][number], i)) delete shot.ambience
     }
   }
   // An imported cut comes with its own curated inventory. In a working project,

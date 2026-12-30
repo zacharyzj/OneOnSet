@@ -23,6 +23,9 @@ export type ComfyModelStatus = {
   firstLast?: boolean
   wanDeltas?: boolean
   h3Audio?: boolean
+  h3Last?: boolean
+  h3LastAudio?: boolean
+  h3TrimGuide?: boolean
   soundOptimized?: boolean
   attention?: WanCapabilities
 }
@@ -70,6 +73,8 @@ export type Shot = {
   lastApproved?: Partial<Shot>
   takeState?: 'approved' | 'pending' | 'rejected' | 'uncertain'
   renderRun?: import('./localTake.ts').RenderRun
+  capture?: import('./takeSource.ts').TakeSource
+  takeFrames?: import('./takeSource.ts').TakeFrames
   takeHistory?: import('./localTake.ts').TakeRecord[]
   pendingRun?: import('./localTake.ts').RenderRun
   alternative?: Partial<Shot>
@@ -105,6 +110,7 @@ export type Shot = {
   }
   videoS2V?: { speech: boolean; pose: boolean; motion: boolean; speechStrength: number; poseStrength: number }
   videoReceipt?: string
+  videoHash?: string
   videoPrompt?: string
   direction?: import('./videoDirector.ts').VideoDirection
   draftDirection?: import('./videoDirector.ts').VideoDirection
@@ -115,6 +121,9 @@ export type Shot = {
   keyFrame?: string
   // Explicit endpoint for A14B only. A storyboard key frame is often mid-action.
   wanEndFrame?: string
+  // Keep Wan's explicit input isolated when switching a legacy project to H3.
+  h3EndFrame?: string
+  videoH3End?: boolean
   storyFirst?: boolean
   framesOutdated?: boolean
   autoFrameKey?: string
@@ -147,6 +156,7 @@ export type Episode = {
   outline: string
   body: string
   shots: Shot[]
+  reviewBook?: import('./review.ts').ReviewBook
   shotSource?: string
   music?: import('./sound.ts').Soundtrack
   subtitles?: import('./sound.ts').Subtitles

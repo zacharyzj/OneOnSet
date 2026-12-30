@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { studioHome } from './component-root.ts'
 import { renderLocal } from './local-render.ts'
 import { wanModel } from '../src/media.ts'
+import { inputIdentity, workflowIdentity } from '../src/renderIdentity.ts'
 import type { SoundInput } from './wan-input.ts'
 import type { ComfyPreferences, ComfyProfile, WanAttention, WanBackend } from '../src/comfyPerformance.ts'
 
@@ -83,17 +84,10 @@ export function describeLocalVideo(input: VideoInput, seed: number) {
     endFrameType: input.endFrame?.mime_type,
     inputs,
   }
-  return { ...recipe, fingerprint: sha(JSON.stringify(recipe)) }
+  return { ...recipe, fingerprint: sha(inputIdentity(recipe)) }
 }
 function graphHash(workflow: object) {
-  return sha(
-    JSON.stringify(workflow, (key, value) => {
-      // Ignore volatile upload/output names, but preserve prompt text verbatim.
-      if (typeof value === 'string' && ['image', 'audio', 'filename_prefix'].includes(key))
-        return value.replace(/^(muxu[_/])(?:[0-9a-f]{64}|[0-9a-f-]{36})/i, '$1<input>')
-      return value
-    }),
-  )
+  return sha(workflowIdentity(workflow))
 }
 
 type State = 'pending' | 'unknown' | 'failed' | 'done' | 'cancelled'

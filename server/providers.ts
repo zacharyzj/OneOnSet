@@ -367,7 +367,7 @@ export async function generateVideo(
   if (provider === 'comfyui') {
     if (!Number.isInteger(seconds) || seconds < 3 || seconds > 5) throw Error('ComfyUI 单镜支持 3 至 5 秒。')
     const frames = media(refs)
-    if (request.wanEnd) {
+    if (request.wanEnd || request.h3End) {
       if (refs.length !== 2 || frames.length !== 2 || frames.some((f) => f.type !== 'image'))
         throw Error('首尾帧模式需要依次提供首帧和尾帧两张图片。')
     } else if (frames.length > 1 || frames.some((f) => f.type !== 'image'))

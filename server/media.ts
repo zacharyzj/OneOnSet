@@ -18,6 +18,7 @@ export type MediaRequest = {
   resolution?: unknown
   lightx2v?: unknown
   wanEnd?: unknown
+  h3End?: unknown
   s2v?: unknown
   h3Speech?: unknown
   localRun?: unknown
@@ -39,6 +40,11 @@ export function checkedMedia(kind: MediaKind, request: MediaRequest) {
     throw Error('H3 配音引导仅接收发送给本机 MiniMax H3 的 WAV 音轨。')
   if (request.s2v !== undefined && (kind !== 'video' || provider !== 'comfyui' || model !== wanSoundModel.id))
     throw Error('音频与骨骼仅发送给本机 Wan S2V。')
+  if (
+    request.h3End !== undefined &&
+    (request.h3End !== true || kind !== 'video' || provider !== 'comfyui' || model !== h3Model.id)
+  )
+    throw Error('H3 指定尾帧仅适用于本机 MiniMax H3。')
   if (
     request.wanEnd !== undefined &&
     (request.wanEnd !== true || kind !== 'video' || provider !== 'comfyui' || model !== wan14Model.id)

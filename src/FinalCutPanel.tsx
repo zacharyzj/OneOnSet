@@ -191,6 +191,12 @@ function Inventory({ cut, bytes }: { cut: LocalCut; bytes: Props['bytes'] }) {
               <b>{bytes(music)}</b>
             </div>
           )}
+          {!!cut.tailImages && (
+            <div>
+              <span>指定尾帧 · {cut.tailImages} 张（去重）</span>
+              <b>{bytes(cut.tailBytes ?? 0)}</b>
+            </div>
+          )}
           {designs.map((asset, i) => (
             <div key={i}>
               <span>{asset.name}</span>
@@ -323,6 +329,12 @@ export function FinalCutPanel({ options, locked, reset, bytes, extra, run }: Pro
               <div className="final-parts">
                 <span>视频 {bytes(cut.videos)}</span>
                 <span>图片 {bytes(cut.images)}</span>
+                {cut.sources !== undefined && (
+                  <span>
+                    生成记录 {cut.sources}/{cut.shots} 镜 · 尾帧 {cut.tailImages} 张（
+                    {bytes(cut.tailBytes ?? 0)}）
+                  </span>
+                )}
                 <span>音频 {bytes(cut.audio)}</span>
               </div>
               <small className="final-name">

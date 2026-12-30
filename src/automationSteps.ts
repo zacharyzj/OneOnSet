@@ -8,6 +8,7 @@ import { assess, receipt, snapshot } from './localTake.ts'
 import {
   comfyVideoIssue,
   h3Model,
+  h3EndIssue,
   mediaAgent,
   mediaReady,
   shotVideoAgent,
@@ -36,8 +37,16 @@ function needsRender(p: Project, s: Shot) {
 
 // Filling an absent frame or dub on finished footage can invalidate its video,
 // timing, postprocess or receipt. Existing clips stay untouched even in batches.
-function canPrepare(s:Shot) {
-  return !s.pendingRun && !s.videoReceipt && !s.synced && !s.processed && !s.lastApproved && !s.alternative && (!s.video || isPreview(s))
+function canPrepare(s: Shot) {
+  return (
+    !s.pendingRun &&
+    !s.videoReceipt &&
+    !s.synced &&
+    !s.processed &&
+    !s.lastApproved &&
+    !s.alternative &&
+    (!s.video || isPreview(s))
+  )
 }
 
 function needsAnalysis(p: Project, episode: number) {
@@ -70,7 +79,10 @@ export function stepUsesExternal(p: Project, r: WorkflowRequest) {
     case 'generate_frames':
       return externalImage && shots.some((s) => canPrepare(s) && (!s.firstFrame || !s.keyFrame))
     case 'generate_voice':
-      return director && shots.some((s) => canPrepare(s) && !s.dubbing && parseDialogue(s.dialogue, s.characters).length)
+      return (
+        director &&
+        shots.some((s) => canPrepare(s) && !s.dubbing && parseDialogue(s.dialogue, s.characters).length)
+      )
     case 'generate_video':
     case 'repair_shot':
       return shots.some((s) => {
@@ -199,14 +211,14 @@ async function generateAssets(p: Project, ctx: WorkflowContext, index: number) {
 
 async function generateVoice(p: Project, ctx: WorkflowContext, index: number, positions: number[]) {
   const ep = p.episodes[index]
-  const positionsToDub = new Map<number,DialogueLine[]|undefined>()
+  const positionsToDub = new Map<number, DialogueLine[] | undefined>()
   for (const i of positions) {
     const s = ep.shots[i]
     if (!canPrepare(s)) continue
     const issue = voiceIssue(p, s)
     if (issue) throw Error('镜头 ' + (i + 1) + ' · ' + issue)
     if (s.dubbing || !parseDialogue(s.dialogue, s.characters).length) continue
-    positionsToDub.set(i,undefined)
+    positionsToDub.set(i, undefined)
   }
   if (!positionsToDub.size) {
     ctx.note('没有待补录的对白，已有正式视频或待找回任务的镜头不改动。')
@@ -214,19 +226,19 @@ async function generateVoice(p: Project, ctx: WorkflowContext, index: number, po
   }
   const status = await api<{ align?: { ready: boolean } }>('sound-status', {}, ctx.signal)
   if (ctx.request.autoCast) {
-    const cast:DialogueLine[]=[]
-    for(const i of positionsToDub.keys()){
+    const cast: DialogueLine[] = []
+    for (const i of positionsToDub.keys()) {
       ctx.signal.throwIfAborted()
-      const s=ep.shots[i]
-      ctx.progress('镜头 '+(i+1)+' · 为未绑定角色匹配千问预设')
-      const attributed=await attributeLines(p,s,parseDialogue(s.dialogue,s.characters,true),ctx.signal)
-      positionsToDub.set(i,attributed)
+      const s = ep.shots[i]
+      ctx.progress('镜头 ' + (i + 1) + ' · 为未绑定角色匹配千问预设')
+      const attributed = await attributeLines(p, s, parseDialogue(s.dialogue, s.characters, true), ctx.signal)
+      positionsToDub.set(i, attributed)
       cast.push(...attributed)
     }
-    const updated=bindMissingVoices(p,cast,ctx.note)
-    if(updated!==p){
-      p=updated
-      await ctx.checkpoint(p,'cast:'+index,'已绑定缺失的角色音色')
+    const updated = bindMissingVoices(p, cast, ctx.note)
+    if (updated !== p) {
+      p = updated
+      await ctx.checkpoint(p, 'cast:' + index, '已绑定缺失的角色音色')
     }
   }
   await prepareEpisodeVoices(
@@ -313,8 +325,15 @@ async function review(
   const warnings = [...quality.warnings, ...audio.issues]
   if (s.videoOutdated) warnings.push('分镜已变化，请更新视频。')
   // A failed or unavailable new visual check cannot clear an earlier rejection.
-  const unresolved=s.quality?.review?.verdict==='reject' && quality.review?.verdict!=='pass' && quality.review?.verdict!=='reject'
-  const checked: Shot = { ...s, cues: shot.cues, quality: { ...quality, warnings,review:unresolved?s.quality?.review:quality.review } }
+  const unresolved =
+    s.quality?.review?.verdict === 'reject' &&
+    quality.review?.verdict !== 'pass' &&
+    quality.review?.verdict !== 'reject'
+  const checked: Shot = {
+    ...s,
+    cues: shot.cues,
+    quality: { ...quality, warnings, review: unresolved ? s.quality?.review : quality.review },
+  }
   checked.takeState = assess(checked, vision)
   if (!vision) ctx.note(label + ' · 本次只检查技术指标，未执行视觉复核。')
   ctx.note(label + ' · ' + verdict(checked))
@@ -356,6 +375,10 @@ function videoStep(
   const frameMetrics = !!connections?.media?.frameInspector
   const h3 = model === h3Model.id
   const h3Audio = h3 && p.h3Audio !== false && !!s.dubbing?.audio?.size && hasVisibleSpeech(s)
+  if (h3 && s.h3EndFrame) {
+    const issue = h3EndIssue(state.videos?.[h3Model.id], h3Audio)
+    if (issue) throw Error(label + ' · ' + issue)
+  }
   if (h3Audio && !state.videos?.[model]?.h3Audio)
     throw Error(label + ' · 已要求 H3 配音引导，当前服务不支持。请检查服务或在项目中关闭配音引导。')
   return {

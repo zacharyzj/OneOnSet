@@ -1,3 +1,4 @@
+import { cutSources } from './cutSources.ts'
 import { check, row } from './archiveValidation.ts'
 import { sha256 } from './archiveFormat.ts'
 export const maxCutBytes = 768 * 1024 ** 2
@@ -16,6 +17,9 @@ export type FinalCutInfo = {
   images: number
   videos: number
   audio: number
+  sources?: number
+  tailImages?: number
+  tailBytes?: number
   music: boolean
   inventory: {
     clips: {
@@ -58,7 +62,8 @@ export async function inspectFinalCut(file: Blob, sourceId: string): Promise<Fin
   check(validSource(sourceId), mismatch)
   check(file.size > 12 && file.size <= maxCutBytes, '成片工程需要在 768 MiB 以内。')
   const head = await file.slice(0, 12).arrayBuffer()
-  check(prefix.decode(head.slice(0, 8)) === 'MUXUCUT1', invalid)
+  const version = prefix.decode(head.slice(0, 8))
+  check(version === 'MUXUCUT1' || version === 'MUXUCUT2', invalid)
   const len = positive(new DataView(head).getUint32(8, true), 2 * 1024 ** 2)
   check(12 + len < file.size, invalid)
   const header = file.slice(12, 12 + len)
@@ -125,10 +130,17 @@ export async function inspectFinalCut(file: Blob, sourceId: string): Promise<Fin
   }
   if (meta.music !== undefined) inventory.music = part(meta.music)
   audio += inventory.music
+  const { captures, tails } = cutSources(meta, version === 'MUXUCUT2')
+  check(images <= 96 * 1024 ** 2, invalid)
+  const tailBytes = tails.reduce((n, t) => n + t.size, 0)
+  images += tailBytes
   const bytes = images + videos + audio
-  check(images <= 96 * 1024 ** 2 && bytes + 12 + len === file.size, invalid)
+  check(bytes + 12 + len === file.size, invalid)
   return {
     sourceId,
+    ...(captures.length
+      ? { sources: captures.filter(Boolean).length, tailImages: tails.length, tailBytes }
+      : {}),
     digest: await sha256(header),
     title: meta.title.trim(),
     shots: meta.shots.length,

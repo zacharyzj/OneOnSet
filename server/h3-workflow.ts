@@ -15,6 +15,8 @@ export const h3AudioNodes = ['LoadAudio', 'MiniMaxH3AddGuide']
 
 type Input = {
   audio?: string
+  endImage?: string
+  trimGuide?: boolean
   image: string
   prefix: string
   prompt: string
@@ -55,6 +57,8 @@ export function h3Dimensions({
 export function h3Workflow({
   image,
   audio,
+  endImage,
+  trimGuide,
   prefix,
   prompt,
   seed,
@@ -66,6 +70,11 @@ export function h3Workflow({
   if (!Number.isSafeInteger(seed) || seed < 0 || !prompt.trim()) throw Error('MiniMax H3 种子或提示词无效。')
   if (!/^[\w-]{1,128}\.(png|jpe?g|webp)$/.test(image) || !/^muxu\/[\w-]{1,128}$/.test(prefix))
     throw Error('MiniMax H3 需要本机首帧和有效的输出编号。')
+  if (
+    endImage !== undefined &&
+    (typeof endImage !== 'string' || !/^[\w-]{1,128}\.(png|jpe?g|webp)$/.test(endImage))
+  )
+    throw Error('H3 指定尾帧需要有效的本机图片文件名。')
   if (audio !== undefined && (typeof audio !== 'string' || !/^[-\w]{1,128}\.wav$/.test(audio)))
     throw Error('H3 配音引导需要有效的本机 WAV 文件名。')
   const frames = seconds * 24
@@ -142,6 +151,11 @@ export function h3Workflow({
       },
     },
   }
+  if (endImage) {
+    graph['128'] = { class_type: 'LoadImage', inputs: { image: endImage } }
+    graph['129'] = { class_type: 'ImageScale', inputs: { image: ['128', 0], width, height, ...crop } }
+    graph['104'].inputs.last_frame = ['129', 0]
+  }
   if (audio) {
     graph['125'] = { class_type: 'LoadAudio', inputs: { audio } }
     graph['126'] = { class_type: 'VAELoader', inputs: { vae_name: h3AudioVae } }
@@ -156,6 +170,21 @@ export function h3Workflow({
       },
     }
     graph['16'].inputs.conditioning = ['127', 0]
+  }
+  if (endImage && trimGuide && frames < length) {
+    // The native last_frame conditions the padded 17k+5 grid. Also condition
+    // the last frame we actually retain without retiming the dialogue track.
+    graph['130'] = {
+      class_type: 'MiniMaxH3AddGuide',
+      inputs: {
+        positive: graph['16'].inputs.conditioning,
+        latent: ['104', 1],
+        image: ['129', 0],
+        vae: ['11', 0],
+        frame_idx: frames - 1,
+      },
+    }
+    graph['16'].inputs.conditioning = ['130', 0]
   }
   return graph
 }
