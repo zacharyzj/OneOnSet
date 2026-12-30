@@ -207,6 +207,10 @@ def frames(source, enabled):
             if rife:
                 right = torch.nn.functional.pad(anchor.half(), pad, mode="reflect")
                 if left is not None:
+                    # For unrelated frames the optical flow is ambiguous and
+                    # even small FP16 deviations can change it substantially.
+                    if (left[:, :, :h:4, :w:4] - right[:, :, :h:4, :w:4]).abs().mean().item() > 0.2:
+                        raise RuntimeError("镜头变化较大，改用原生补帧。")
                     mid = rife(left=left, right=right, **grid)[:, :, :h, :w]
                     yield encode(pixel_data(mid))
                 left = right

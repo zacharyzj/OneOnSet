@@ -33,7 +33,9 @@ def networks(kind, torch):
             pass
 
         def warp(self, image, flow):
-            coords = (self.grid + flow.float() / self.divisor).permute(0, 2, 3, 1)
+            # IFNet divides each FP16 channel by a scalar before summing in FP32.
+            offset = (flow.float() / self.divisor).to(flow.dtype).float()
+            coords = (self.grid + offset).permute(0, 2, 3, 1)
             return torch.nn.functional.grid_sample(image.float(), coords, mode="bilinear",
                                                    padding_mode="border", align_corners=True).to(image.dtype)
 
@@ -137,13 +139,24 @@ def build(kind):
             for h, w in ([(17, 32), (128, 64), (240, 256)] if kind == "upscale" else
                          [(64, 64), (192, 128), (512, 896)]):
                 inputs = example(torch, kind, h, w, "cuda")
-                expected = model(*inputs.values())
-                predicted = runner(**inputs)
-                error = float((predicted.float() - expected.float()).abs().mean().item())
-                if (tuple(expected.shape) != tuple(predicted.shape) or not 0 <= error < 0.012
-                        or not torch.isfinite(predicted).all()):
-                    raise RuntimeError(f"引擎输出校验未通过 {h}×{w}，平均误差 {error}。")
-                checked[f"{h}x{w}"] = error
+                probes = {"pixels": inputs}
+                if kind == "interpolate":
+                    # Motion estimation is ill-posed for independent noise fields.
+                    # Exercise both static and translated, changing content on
+                    # all grids. Hard cuts take the native path in trt_post.
+                    a = inputs["left"]
+                    texture = torch.nn.functional.avg_pool2d(a, 5, 1, 2)
+                    shifted = texture.roll((2, -3), (-2, -1)) * .95 + inputs["right"] * .05
+                    probes = {"static": dict(inputs, right=a),
+                              "motion": dict(inputs, left=texture, right=shifted)}
+                for tag, pair in probes.items():
+                    expected = model(*pair.values())
+                    predicted = runner(**pair)
+                    error = float((predicted.float() - expected.float()).abs().mean().item())
+                    if (tuple(expected.shape) != tuple(predicted.shape) or not 0 <= error < 0.012
+                            or not torch.isfinite(predicted).all()):
+                        raise RuntimeError(f"引擎输出校验未通过 {tag} {h}×{w}，平均误差 {error}。")
+                    checked[f"{tag}-{h}x{w}"] = error
         meta = dict(identity(torch, kind), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
                     checked=checked, buildSeconds=round(time.perf_counter()-start, 3))
         engine = work / "engine.plan"
