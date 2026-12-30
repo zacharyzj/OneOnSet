@@ -185,6 +185,49 @@ test('按选定模型探测端口并转发首帧，兼容未指定型号的旧�
   )
 })
 
+test('Wan 注意力只读取选中端口的能力与工作室设置，不接受单次请求越权指定节点', async (t) => {
+  const { server, calls } = mockComfy(t)
+  const capable = nodes()
+  capable.ModelAttentionBackend = {
+    input: { required: { model: ['MODEL'], attention: [['comfy kitchen attention']] } },
+  }
+  let enabled = '8000'
+  server.override = ({ url }) => {
+    if (url.pathname === '/system_stats')
+      return Response.json({
+        system: { comfyui_version: '0.49.0', ram_free: 20 * 2 ** 30 },
+        devices: [
+          {
+            type: 'cuda',
+            name: 'cuda:0 NVIDIA GeForce RTX 4080',
+            vram_free: (url.port === '8188' ? 12 : 8) * 2 ** 30,
+            vram_total: 16 * 2 ** 30,
+          },
+        ],
+      })
+    if (url.pathname === '/object_info' && url.port === enabled) return Response.json(capable)
+  }
+  const req = { provider: 'comfyui', model: wanModel.id, wanAttention: 'int8' }
+  assert.deepEqual((await comfyStatus()).memory, {
+    port: 8188,
+    vramFree: 12 * 2 ** 30,
+    vramTotal: 16 * 2 ** 30,
+    ramFree: 20 * 2 ** 30,
+  })
+  const run = async (wanAttention?: 'int8') => {
+    await generateVideo(shot.prompt, [], shot.ratio, shot.seconds, { wanAttention }, signal, req)
+    const last = calls.filter((c) => c.url.pathname === '/prompt').at(-1)!
+    assert.equal(last.url.port, '8188')
+    return JSON.parse(String(last.init.body)).prompt
+  }
+  assert.equal((await run('int8'))['31'], undefined)
+  enabled = '8188'
+  assert.equal((await run())['31'], undefined)
+  const patched = await run('int8')
+  assert.equal(patched['31'].class_type, 'ModelAttentionBackend')
+  assert.deepEqual(patched['9'].inputs.model, ['31', 0])
+})
+
 test('LightX2V 必须在同一端口有两份 LoRA 和完整 A14B，缺失时阻止上传并保留标准模式', async (t) => {
   const { server, first, paths } = mockComfy(t)
   const available = [lightx2vFiles.low] as string[]

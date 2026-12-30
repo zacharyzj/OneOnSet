@@ -87,6 +87,8 @@ test('loopback service boundaries', { timeout: 20_000 }, async (t) => {
     assert.equal(before.code, 200)
     const initial = JSON.parse(before.text).value
     assert.equal(initial.textTimeoutMinutes, 60)
+    assert.equal(initial.comfyProfile, 'balanced')
+    assert.equal(initial.wanAttention, 'auto')
     assert.equal(initial.providers.codex.cli, false)
     assert.equal(initial.media.antigravityImage, false)
     assert.equal(initial.media.codexImage, false)
@@ -100,14 +102,23 @@ test('loopback service boundaries', { timeout: 20_000 }, async (t) => {
       geminiKey: 'private-key-2',
       deepseekModel: 'test-v2',
       textTimeoutMinutes: 45,
+      comfyProfile: 'performance',
+      wanAttention: 'sol',
     })
     assert.equal(updated.code, 200)
     assert.equal(JSON.parse(updated.text).value.textTimeoutMinutes, 45)
     assert.doesNotMatch(updated.text, /private-key/)
     assert.equal((await send('/api/config', { deepseekKey: '', codexModel: '--help' })).code, 400)
+    assert.equal((await send('/api/config', { comfyProfile: '--listen' })).code, 400)
+    assert.equal((await send('/api/config', { comfyProfile: 'low', wanAttention: 'bad' })).code, 400)
+    assert.equal((await send('/api/start-comfy', { restart: true })).code, 400)
+    assert.equal((await send('/api/free-comfy', { port: 8188 })).code, 400)
     const result = await send('/api/status')
     assert.doesNotMatch(result.text, /private-key/)
     const { keys, providers, models } = JSON.parse(result.text).value
+    assert.equal(JSON.parse(result.text).value.comfyProfile, 'performance')
+    assert.equal(JSON.parse(result.text).value.wanAttention, 'sol')
+    assert.equal('comfyProfile' in models || 'wanAttention' in models, false)
     assert.equal(JSON.parse(result.text).value.textTimeoutMinutes, 45)
     assert.deepEqual(keys, { gemini: true, deepseek: true })
     assert.equal(providers.deepseek.ready, true)

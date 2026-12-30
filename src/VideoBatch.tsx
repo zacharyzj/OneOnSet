@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Clapperboard, Film, Layers, ArrowRight, LoaderCircle } from 'lucide-react'
 import { Modal } from './ui.tsx'
 import { api, message, type Connections, type ApiSection } from './api.ts'
+import { planWanAttention, wanAttentionOptions } from './comfyPerformance.ts'
 import { CloudTasks, useCloudTasks } from './CloudTasks.tsx'
 import { resumable } from './cloudVideo.ts'
 import {
   comfyVideoIssue,
+  comfyVideoStatus,
   h3Inputs,
   h3AudioStatus,
   h3Model,
@@ -16,6 +18,8 @@ import {
   mediaReady,
   mediaSummary,
   wanLabel,
+  wanModel,
+  wanAcceleration,
   wanSoundModel,
   wan14Model,
   supportsLightX2V,
@@ -31,7 +35,13 @@ import type { Project, ComfyStatus, Shot } from './types.ts'
 import type { Step } from './generate.ts'
 import './videoBatch.css'
 
-export type VideoStart = { index: number; id?: string; retake?: boolean; replace?: boolean; reviewIds?: string[] }
+export type VideoStart = {
+  index: number
+  id?: string
+  retake?: boolean
+  replace?: boolean
+  reviewIds?: string[]
+}
 type Props = {
   p: Project
   initial: VideoStart
@@ -174,6 +184,27 @@ export function VideoBatch({
   const state = connections?.media?.comfyui
   const durable = !!(local && state?.localRuns)
   const modelFor = (s: Shot) => videoModelFor(p, s, state, routing, allowH3)
+  const attentionGroups = new Map<string, number>()
+  for (const { shot } of localItems) {
+    const model = modelFor(shot) || wanModel.id
+    if (shot.pendingRun || (model !== wanModel.id && model !== wan14Model.id)) continue
+    const target = { ...configured(shot), model }
+    const service = wanAcceleration(target, 'video', shot).lightx2v
+      ? state?.lightx2v
+      : comfyVideoStatus(state, model)
+    if (!service?.ready) continue
+    const { backend, reason } = planWanAttention(
+      service,
+      state?.managed,
+      connections?.wanAttention,
+      model === wan14Model.id,
+      p.ratio,
+      shot.seconds,
+      target.resolution,
+    )
+    const label = wanAttentionOptions[backend] + (reason ? '（' + reason + '，已回退）' : '')
+    attentionGroups.set(label, (attentionGroups.get(label) ?? 0) + 1)
+  }
   const speechShots = localItems.filter((item) => modelFor(item.shot) === wanSoundModel.id)
   const h3Status = state?.videos?.[h3Model.id]
   const h3Shots = localItems.filter(({ shot }) => local && modelFor(shot) === h3Model.id && !shot.pendingRun)
@@ -351,6 +382,11 @@ export function VideoBatch({
               LightX2V 加速 4 步 · {accelerated} 镜　标准 20 步 · {i2vCount - accelerated} 镜
             </small>
           )}
+          {attentionGroups.size > 0 && (
+            <small>
+              Wan 预计使用{[...attentionGroups].map(([label, n]) => label + ' × ' + n + ' 镜').join('、')}
+            </small>
+          )}
           {demo ? (
             <small>使用简笔人物和背景推拉，供检查分镜节奏。不会调用 AI 视频模型，也不会覆盖正式视频。</small>
           ) : custom ? (
@@ -471,7 +507,9 @@ export function VideoBatch({
                       select(updated)
                     }}
                   />
-                  <b>{reviewIds ? '第 ' + (episode + 1) + ' 集 · ' : ''}镜头 {String(pos + 1).padStart(2, '0')}</b>
+                  <b>
+                    {reviewIds ? '第 ' + (episode + 1) + ' 集 · ' : ''}镜头 {String(pos + 1).padStart(2, '0')}
+                  </b>
                   <span title={shot.description}>
                     {shot.scene} · {shot.description}
                   </span>

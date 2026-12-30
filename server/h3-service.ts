@@ -3,10 +3,20 @@ import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, r
 import { isAbsolute, join, normalize } from 'node:path'
 import { componentRoot } from './component-root.ts'
 import { comfyEnvironment } from './comfy-service.ts'
+import { ComfyMemory } from './comfy-memory.ts'
 import { h3Files } from './h3-workflow.ts'
 
 export const h3Port = 8191
 let managed: ChildProcess | undefined
+let memory = new ComfyMemory()
+
+export function markManagedH3(port: number) {
+  if (isManagedH3(port)) memory.used()
+}
+
+export function isManagedH3(port: number) {
+  return !!managed?.pid && managed.exitCode === null && !managed.killed && port === h3Port
+}
 
 // Only the existing default Comfy Desktop installation is eligible for
 // launching. Never accept a path to Python, YAML, model or node from HTTP.
@@ -96,6 +106,7 @@ export function launchH3() {
       stdio: ['ignore', log, log],
     })
     managed = child
+    memory = new ComfyMemory()
     function close() {
       if (managed === child) managed = undefined
     }
@@ -111,21 +122,7 @@ export function launchH3() {
 // starting the next Wan, image or audio task in another process.
 export async function releaseManagedH3() {
   if (!managed?.pid || managed.exitCode !== null) return
-  const origin = 'http://127.0.0.1:' + h3Port
-  const options = { redirect: 'error' as const, signal: AbortSignal.timeout(8000) }
-  try {
-    const q = await fetch(origin + '/queue', options).then((r) => r.json())
-    if (q.queue_running?.length !== 0 || q.queue_pending?.length !== 0) return
-    const r = await fetch(origin + '/free', {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ unload_models: true, free_memory: true }),
-    })
-    await r.body?.cancel()
-  } catch {
-    /* A stopped instance has nothing to unload. */
-  }
+  await memory.release(h3Port)
 }
 
 // Never stop a pre-existing Desktop service or a service on another port.

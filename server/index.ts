@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
@@ -13,12 +13,13 @@ import { launchH3, h3Port } from './h3-service.ts'
 import { customImageStatus, testImageConnection, updateImageConfig } from './custom-image.ts'
 import { customVideoStatus, updateVideoConfig, videoTask } from './custom-video.ts'
 import { h3Model, wan14Model, wanSoundModel } from '../src/media.ts'
-import { installed, launchComfy } from './comfy-service.ts'
-import { renderLocal, soundRequest, soundStatus } from './local-render.ts'
+import { clearComfyCache, installed, launchComfy, managedComfy, restartComfy } from './comfy-service.ts'
+import { renderLocal, renderWhenIdle, soundRequest, soundStatus, releaseLocalWorkers, shutdownLocalWorkers, localWorkerStatus } from './local-render.ts'
+import { defaultComfyProfile, readComfyPreferences } from '../src/comfyPerformance.ts'
 import { frameInspectorReady, matchFaces } from './face-match.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Config } from './providers.ts'
-import type { Reference } from '../src/types.ts'
+import type { ComfyStatus, Reference } from '../src/types.ts'
 import { defaultTextTimeout, isTimeout, textTimeoutChoices } from '../src/timeouts.ts'
 import { automationBridge, callDesktop } from './automation.ts'
 import { inspectMcpClients, installMcpClient, mcpClients, type McpClient } from './mcp-clients.ts'
@@ -103,6 +104,27 @@ async function body(req: IncomingMessage, limit = 48 * 1024 * 1024) {
   return data as Record<string, unknown>
 }
 
+async function waitForComfy(
+  child: ChildProcess,
+  port: number,
+  signal: AbortSignal,
+  ready: (status: ComfyStatus) => boolean,
+) {
+  const until = Date.now() + 180_000
+  while (Date.now() < until) {
+    await delay(1000, undefined, { signal })
+    const instances = new Map()
+    const status = await comfyStatus(signal, instances)
+    if (child.exitCode !== null || child.killed || !child.pid)
+      throw Error(
+        '启动失败，请检查 ' + port + ' 端口和 ' +
+          (port === h3Port ? '.local/comfy-instance-8191/comfy.log。' : '.local/comfy.log。'),
+      )
+    if (instances.has(port) && ready(status)) return status
+  }
+  throw Error('ComfyUI 尚在启动，请稍后刷新状态，或查看 .local/comfy.log。')
+}
+
 async function api(path: string, data: Record<string, unknown>, signal: AbortSignal) {
   if (path === '/api/openlist') return openList.control(data, signal)
   if (path === '/api/archive')
@@ -126,9 +148,21 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
   if (path === '/api/video-task') return videoTask(config, data, signal)
   if (path === '/api/local-video-status') return localVideoStatus(data, signal)
   if (path === '/api/sound-status') return soundStatus()
-  if (path === '/api/sound') return soundRequest(data, signal)
+  if (path === '/api/sound') return soundRequest(data, signal,config)
+  if (path === '/api/free-workers')return releaseLocalWorkers()
   if (path === '/api/face-match') return matchFaces(data, signal)
+  if (path === '/api/free-comfy') return renderWhenIdle(signal, () => clearComfyCache(signal))
   if (path === '/api/start-comfy') {
+    const profile = config.comfyProfile ?? defaultComfyProfile
+    if (data.restart === true) {
+      return renderWhenIdle(signal, async () => {
+        const active = managedComfy()
+        if (!active || data.model !== undefined || data.h3 !== undefined)
+          throw Error('只能切换工作室启动的本机服务。')
+        const child = await restartComfy(profile, signal)
+        return waitForComfy(child, active.port, signal, status => status.managed?.profile === profile)
+      })
+    }
     const h3 = data.h3 === true || data.model === h3Model.id
     const instances = new Map()
     const current = await comfyStatus(signal, instances)
@@ -144,31 +178,18 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
     if (!h3 && current.port && !secondary) return current
     signal.throwIfAborted()
     const port = h3 ? h3Port : secondary ? 8000 : 8188
-    const child = h3 ? launchH3() : launchComfy(true, port, sound)
-    const until = Date.now() + 180_000
-    while (Date.now() < until) {
-      await delay(1000, undefined, { signal })
-      const status = await comfyStatus(signal)
-      if (child.exitCode !== null || !child.pid)
-        throw Error(
-          '启动失败，请检查 ' +
-            port +
-            ' 端口和 ' +
-            (h3 ? '.local/comfy-instance-8191/comfy.log。' : '.local/comfy.log。'),
-        )
-      if (h3) {
-        if (status.videos?.[h3Model.id]?.ready) return status
-      } else if (secondary) {
-        if (sound ? status.videos?.[wanSoundModel.id]?.soundOptimized : status.videos?.[wan14Model.id]?.ready)
-          return status
-      } else if (status.port) return status
-    }
-    throw Error('ComfyUI 尚在启动，请稍后刷新状态，或查看 .local/comfy.log。')
+    const child = h3 ? launchH3() : launchComfy(true, port, sound, profile)
+    return waitForComfy(child, port, signal, status => {
+      if (h3) return !!status.videos?.[h3Model.id]?.ready
+      if (!secondary) return !!status.port
+      if (sound) return !!status.videos?.[wanSoundModel.id]?.soundOptimized
+      return !!status.videos?.[wan14Model.id]?.ready
+    })
   }
   if (path === '/api/test-image-api')
     return testImageConnection(updateImageConfig(config, data, true), signal)
   if (path === '/api/config') {
-    const next = { ...config }
+    const next = { ...config, ...readComfyPreferences(data) }
     if (data.textTimeoutMinutes !== undefined) {
       if (
         typeof data.textTimeoutMinutes !== 'number' ||
@@ -198,6 +219,11 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
       customVideo,
       customVideoKey,
       preferGeminiCli,
+      comfyProfile = defaultComfyProfile,
+      wanAttention = 'auto',
+      localEngine='auto',
+      postBackend='auto',
+      reuseWorkers=true,
       textTimeoutMinutes = defaultTextTimeout,
       ...models
     } = config
@@ -225,6 +251,12 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
       automation: automation.enabled,
       models,
       preferGeminiCli,
+      comfyProfile,
+      wanAttention,
+      localEngine,
+      postBackend,
+      reuseWorkers,
+      workers:localWorkerStatus(),
       textTimeoutMinutes,
       keys: { gemini: !!geminiKey, deepseek: !!deepseekKey },
     }
@@ -294,13 +326,11 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     try {
       res.end(JSON.stringify(await automation.command(await body(req, 65536), req)))
     } catch (e) {
-      res
-        .writeHead(400)
-        .end(
-          JSON.stringify({
-            error: e instanceof Error && !(e instanceof SyntaxError) ? e.message : '无效的工具请求。',
-          }),
-        )
+      res.writeHead(400).end(
+        JSON.stringify({
+          error: e instanceof Error && !(e instanceof SyntaxError) ? e.message : '无效的工具请求。',
+        }),
+      )
     }
     return
   }
@@ -459,7 +489,7 @@ function shutdown() {
   server.close()
   server.closeAllConnections()
   setTimeout(() => process.exit(0), 1500).unref()
-  void openList.shutdown().finally(() => process.exit(0))
+  void Promise.allSettled([openList.shutdown(),shutdownLocalWorkers()]).finally(() => process.exit(0))
 }
 if (desktop || (packaged && process.argv.includes('--supervised'))) {
   // Closing the parent process also closes its private pipe, even after a crash.

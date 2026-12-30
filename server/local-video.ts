@@ -6,6 +6,7 @@ import { studioHome } from './component-root.ts'
 import { renderLocal } from './local-render.ts'
 import { wanModel } from '../src/media.ts'
 import type { SoundInput } from './wan-input.ts'
+import type { ComfyProfile, WanAttention, WanBackend } from '../src/comfyPerformance.ts'
 
 export type VideoInput = {
   model?: string
@@ -20,6 +21,7 @@ export type VideoInput = {
   s2v?: SoundInput
   h3Speech?: string
   localRun?: unknown
+  wanAttention?: WanAttention
   // For local CLI experiments. Never copied from HTTP request data.
   requireOptimizedSound?: boolean
 }
@@ -32,6 +34,8 @@ export type Environment = {
   python?: string
   gpu?: string
   soundOptimized?: boolean
+  profile?: ComfyProfile | 's2v'
+  wanAttention?: WanBackend
 }
 export type Observer = {
   before: (port: Port, token: string, workflow: object, environment?: Environment) => void
@@ -80,7 +84,7 @@ function graphHash(workflow: object) {
     JSON.stringify(workflow, (key, value) => {
       // Ignore volatile upload/output names, but preserve prompt text verbatim.
       if (typeof value === 'string' && ['image', 'audio', 'filename_prefix'].includes(key))
-        return value.replace(/^(muxu[_/])[0-9a-f-]{36}/i, '$1<input>')
+        return value.replace(/^(muxu[_/])(?:[0-9a-f]{64}|[0-9a-f-]{36})/i, '$1<input>')
       return value
     }),
   )

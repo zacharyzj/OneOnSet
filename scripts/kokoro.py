@@ -12,6 +12,7 @@ import sys
 import tarfile
 import tempfile
 import wave
+from functools import cache
 
 LOCAL = Path(__file__).resolve().parent.parent / ".local"
 JOBS = LOCAL / "jobs"
@@ -154,8 +155,9 @@ def synthesize(tts, text, sid, output_path):
     return round(len(pcm) / 24000, 3)
 
 
-def request():
-    raw = sys.stdin.buffer.read(16385)
+def request(raw=None):
+    if raw is None:
+        raw = sys.stdin.buffer.read(16385)
     if len(raw) > 16384:
         raise ValueError("语音请求过大。")
     data = json.loads(raw.decode("utf-8-sig"))
@@ -185,7 +187,7 @@ def main():
     # once, in the process that will load them.
     ready, detail = status(verify=mode == "setup" or (mode == "run" and Path(sys.prefix) == VENV))
     if mode != "run":
-        print(json.dumps(dict(ready=ready, detail=detail), ensure_ascii=False))
+        print(json.dumps(dict(ready=ready, resident=1, detail=detail), ensure_ascii=False))
         return int(not ready and mode == "setup")
     if not ready:
         raise ValueError(detail)
@@ -195,9 +197,16 @@ def main():
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
     args = request()
+    duration = synthesize(voice_model(), *args)
+    print(json.dumps(dict(ok=True, seconds=duration)))
+    return 0
+
+
+@cache
+def voice_model():
     # The bundled bilingual lexicon silently skips these common names and
     # interjections. Keep additions separate from the verified model files.
-    with tempfile.TemporaryDirectory(dir=args[2].parent) as tmp:
+    with tempfile.TemporaryDirectory(dir=HOME) as tmp:
         extra = Path(tmp) / "supplement.txt"
         extra.write_text(
             "santa s ˈ æ n t ə\nclaus k l ˈ ɔ z\n"
@@ -205,9 +214,7 @@ def main():
             "awoo ɑ w ˈ u\naah ˈ ɑ ɑ\naaaah ˈ ɑ ɑ ɑ\n",
             encoding="utf-8",
         )
-        duration = synthesize(load_model(extra), *args)
-    print(json.dumps(dict(ok=True, seconds=duration)))
-    return 0
+        return load_model(extra)
 
 
 if __name__ == "__main__":

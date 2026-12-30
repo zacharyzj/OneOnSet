@@ -4,12 +4,14 @@ import { shotTimeline } from './shotTimeline.ts'
 import { h3Model, wan14Model, wanSoundModel, wanModel } from './media.ts'
 import { voiceStages } from './voiceDirection.ts'
 import { hasVisibleSpeech } from './wanSound.ts'
+import type { ComfyProfile, WanBackend } from './comfyPerformance.ts'
 
 type Recipe = {
   fingerprint: string
   workflowHash: string
   inputs: Record<string, string>
   workflow?: unknown
+  environment?: { profile?: ComfyProfile | 's2v'; wanAttention?: WanBackend }
 }
 export type RenderRun = {
   id: string

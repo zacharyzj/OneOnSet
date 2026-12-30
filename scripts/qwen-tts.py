@@ -1,7 +1,7 @@
 """Project-local Qwen3-TTS, optional Base, CustomVoice, VoiceDesign and forced alignment."""
 import argparse
 from contextlib import redirect_stdout
-from functools import cache
+from functools import cache, lru_cache
 import hashlib
 from importlib.metadata import distributions
 import json
@@ -256,8 +256,9 @@ def read_reference(value, output):
     return samples
 
 
-def read_json():
-    raw = sys.stdin.buffer.read(65537)
+def read_json(raw=None):
+    if raw is None:
+        raw = sys.stdin.buffer.read(65537)
     if len(raw) > 65536:
         raise ValueError("语音请求过大")
     try:
@@ -269,8 +270,8 @@ def read_json():
     return req
 
 
-def read_request():
-    req = read_json()
+def read_request(raw=None):
+    req = read_json(raw)
     if any(not isinstance(req.get(k), str) for k in ("text", "output")):
         raise ValueError("语音请求缺少 text 或 output")
     text = req["text"].strip()
@@ -326,6 +327,15 @@ def segments(text, limit=120):
         yield text
 
 
+@lru_cache(maxsize=1)
+def speech_model(target, dtype):
+    from qwen_tts import Qwen3TTSModel
+    return Qwen3TTSModel.from_pretrained(
+        str(target), device_map="cuda:0", dtype=dtype, attn_implementation="sdpa",
+        local_files_only=True,
+    )
+
+
 def synthesize(text, output, voice=None, reference=None, transcript="", instruct="", design=""):
     os.environ.update(
         HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
@@ -335,7 +345,6 @@ def synthesize(text, output, voice=None, reference=None, transcript="", instruct
     import numpy as np
     import soundfile as sf
     import torch
-    from qwen_tts import Qwen3TTSModel
 
     if not torch.cuda.is_available():
         raise RuntimeError("未检测到可用的 NVIDIA CUDA 显卡")
@@ -346,10 +355,7 @@ def synthesize(text, output, voice=None, reference=None, transcript="", instruct
         target = DESIGN
     else:
         target = INSTRUCTED if instruct else MODEL
-    model = Qwen3TTSModel.from_pretrained(
-        str(target), device_map="cuda:0", dtype=dtype, attn_implementation="sdpa",
-        local_files_only=True,
-    )
+    model = speech_model(target, dtype)
     chunks = []
     language = "Chinese" if re.search(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]", text) else "English"
     with torch.inference_mode():
@@ -391,8 +397,8 @@ def synthesize(text, output, voice=None, reference=None, transcript="", instruct
     return round(samples.size / rate, 3)
 
 
-def read_alignment():
-    req = read_json()
+def read_alignment(raw=None):
+    req = read_json(raw)
     text = req.get("text")
     if not isinstance(text, str) or not any(c.isalnum() for c in text) or len(text) > 4000:
         raise ValueError("逐词对齐需要 1 至 4000 字的原文")
@@ -438,6 +444,15 @@ def word_times(items, duration):
     return words
 
 
+@cache
+def aligner():
+    import torch
+    from qwen_asr import Qwen3ForcedAligner
+    return Qwen3ForcedAligner.from_pretrained(
+        str(ALIGN_MODEL), dtype=torch.float32, device_map="cpu", local_files_only=True,
+    )
+
+
 def align_words(text, language, samples, rate, channels):
     os.environ.update(
         CUDA_VISIBLE_DEVICES="", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
@@ -446,16 +461,12 @@ def align_words(text, language, samples, rate, channels):
         DO_NOT_TRACK="1",
     )
     import numpy as np
-    import torch
-    from qwen_asr import Qwen3ForcedAligner
 
     waveform = np.frombuffer(samples, dtype="<i2").astype(np.float32).reshape(-1, channels).mean(axis=1)
     waveform /= 32768.0
     if not waveform.any():
         raise ValueError("对齐音频混合后为静音")
-    model = Qwen3ForcedAligner.from_pretrained(
-        str(ALIGN_MODEL), dtype=torch.float32, device_map="cpu", local_files_only=True,
-    )
+    model = aligner()
     result = model.align(audio=(waveform, rate), text=text, language=language)
     return word_times(result[0], waveform.size / rate)
 
@@ -479,7 +490,7 @@ def main():
         instructed, instruction_detail = status(instructed=True)
         design, design_detail = status(design=True)
         align, align_detail = status(align=True)
-        emit(ready=ready, detail=detail, clone={"ready": clone_ready, "detail": clone_detail},
+        emit(ready=ready, resident=1, detail=detail, clone={"ready": clone_ready, "detail": clone_detail},
              instructed={"ready": instructed, "detail": instruction_detail},
              design={"ready": design, "detail": design_detail},
              align={"ready": align, "detail": align_detail})

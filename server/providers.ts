@@ -12,12 +12,14 @@ import { customImage, type CustomImageConfig } from './custom-image.ts'
 import type { CustomVideoConfig } from './custom-video.ts'
 import { checkedSoundInput } from './wan-input.ts'
 import { wanSoundModel } from '../src/media.ts'
+import type { ComfyPreferences } from '../src/comfyPerformance.ts'
 import { antigravityImageCommand, codexImageCommand, checkedMedia, type MediaRequest } from './media.ts'
 import { geminiMediaModels, wan14Model } from '../src/media.ts'
 
 export { login } from './cli.ts'
 
 export type Config = CustomImageConfig &
+  ComfyPreferences &
   CustomVideoConfig & {
     textTimeoutMinutes?: number
     geminiKey?: string
@@ -373,6 +375,7 @@ export async function generateVideo(
         seconds,
         resolution,
         localRun: request.localRun,
+        wanAttention: config.wanAttention,
         h3Speech: typeof request.h3Speech === 'string' ? request.h3Speech : undefined,
         s2v: model === wanSoundModel.id ? checkedSoundInput(request.s2v, seconds) : undefined,
         frame: frames[0],

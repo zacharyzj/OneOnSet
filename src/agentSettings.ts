@@ -5,6 +5,7 @@ import { imageSettings, type CustomImageSettings } from './customImage.ts'
 import { videoSettings, type CustomVideoSettings } from './customVideo.ts'
 import { roles } from './project.ts'
 import { defaultTextTimeout, textTimeoutChoices } from './timeouts.ts'
+import { isComfyProfile, isWanAttention, isLocalEngine, isPostBackend } from './comfyPerformance.ts'
 import {
   providerIds,
   type AgentOptions,
@@ -156,6 +157,11 @@ function publicDefaults(data: Record<string, unknown>) {
     }
   }
   if (typeof data.preferGeminiCli === 'boolean') result.preferGeminiCli = data.preferGeminiCli
+  if (isComfyProfile(data.comfyProfile)) result.comfyProfile = data.comfyProfile
+  if (isWanAttention(data.wanAttention)) result.wanAttention = data.wanAttention
+  if (isLocalEngine(data.localEngine)) result.localEngine=data.localEngine
+  if (isPostBackend(data.postBackend)) result.postBackend=data.postBackend
+  if(typeof data.reuseWorkers==='boolean')result.reuseWorkers=data.reuseWorkers
   const minutes = data.textTimeoutMinutes
   if (typeof minutes === 'number' && minutes !== defaultTextTimeout && textTimeoutChoices.includes(minutes))
     result.textTimeoutMinutes = minutes
@@ -166,11 +172,26 @@ function publicDefaults(data: Record<string, unknown>) {
   return result
 }
 
-export function saveModelDefaults({ models, preferGeminiCli, textTimeoutMinutes, media }: Connections) {
+export function saveModelDefaults({
+  models,
+  preferGeminiCli,
+  textTimeoutMinutes,
+  media,
+  comfyProfile,
+  wanAttention,
+  localEngine,
+  postBackend,
+  reuseWorkers,
+}: Connections) {
   const defaults = publicDefaults({
     ...models,
     preferGeminiCli,
     textTimeoutMinutes,
+    comfyProfile,
+    wanAttention,
+    localEngine,
+    postBackend,
+    reuseWorkers,
     customImage: media?.customImage?.settings,
     customVideo: media?.customVideo?.settings,
   })

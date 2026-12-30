@@ -908,6 +908,23 @@ test('ComfyUI 失联时保留设置、阻止提交，刷新接入状态后可以
   expect(calls[1]).toMatchObject({ path: '/api/video', provider: 'comfyui', refs: [{ type: 'image' }] })
 })
 
+test('Wan 确认页按实际服务能力显示后端回退，不会在确认前生成', async ({ page }) => {
+  const { state, click, create, calls } = await studio(page)
+  Object.assign(state, { wanAttention: 'int8' })
+  Object.assign(state.media.comfyui, { attention: { int8: false, sol: false } })
+  await page.reload()
+  await create()
+  await click('分析剧本')
+  await click('确认形式')
+  await click('制作分镜')
+  await click('生成第 1 集分镜')
+  await click('编辑分镜')
+  await click('批量生成视频')
+  const dialog = page.getByRole('dialog', { name: '确认生成视频' })
+  await expect(dialog).toContainText('原生注意力（服务不支持所选加速，已回退）')
+  expect(calls).toHaveLength(0)
+})
+
 test('检测到便携版时可在模型接入中启动 ComfyUI，不会自动生成视频', async ({ page }) => {
   const { state, field, click, calls } = await studio(page)
   Object.assign(state.media.comfyui, { ready: false, port: 0, canStart: true, detail: '待启动' })

@@ -16,6 +16,14 @@ import {
   wanModel,
 } from './media.ts'
 import { saveModelDefaults } from './agentSettings.ts'
+import {
+  comfyProfiles,
+  defaultComfyProfile,
+  wanAttentionOptions,
+  type ComfyPreferences,
+  type ComfyProfile,
+  type WanAttention,
+} from './comfyPerformance.ts'
 import { ImageApiSettings, imageApiChanges, type ImageApiDraft } from './ImageApiSettings.tsx'
 import { VideoApiSettings, videoApiChanges, type VideoApiDraft } from './VideoApiSettings.tsx'
 import { defaultTextTimeout, textTimeoutChoices } from './timeouts.ts'
@@ -62,24 +70,34 @@ export function Settings({ connections, refresh, close, section }: Props) {
   const activeTimeout = connections?.textTimeoutMinutes ?? defaultTextTimeout
   // Blank means unchanged. Only an explicit removal (null) sends an empty value.
   const [keys, setKeys] = useState<Record<'gemini' | 'deepseek', string | null>>({ gemini: '', deepseek: '' })
-  const [busy, setBusy] = useState<'save' | 'refresh' | 'codex' | 'gemini' | 'comfyui' | ''>('')
+  const [busy, setBusy] = useState<'save' | 'refresh' | 'codex' | 'gemini' | 'comfyui' | 'free' | ''>('')
+  const [serviceNote, setServiceNote] = useState('')
+  const [serviceError, setServiceError] = useState('')
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const comfy = connections?.media?.comfyui
+  const [performance, setPerformance] = useState<ComfyPreferences>({})
+  const profile = performance.comfyProfile ?? connections?.comfyProfile ?? defaultComfyProfile
+  const attention = performance.wanAttention ?? connections?.wanAttention ?? 'auto'
+  const active = comfy?.managed
+  const memory = comfy?.memory
+  const activeMode = active?.profile === 's2v' ? undefined : active?.profile
   const missingImages = comfyImageModels.some(({ id }) => !comfy?.images?.[id]?.ready)
   const missing5 = !comfyVideoStatus(comfy, wanModel.id)?.ready
   const missing14 = !comfyVideoStatus(comfy, wan14Model.id)?.ready
 
-  async function run(action: Exclude<typeof busy, ''>, service?: 'sound' | 'h3') {
+  async function run(action: Exclude<typeof busy, ''>, service?: 'sound' | 'h3' | 'restart') {
     if (busy || testing) return
     setError('')
     setErrorSection(undefined)
     setNote('')
+    setServiceNote('')
+    setServiceError('')
     setBusy(action)
     let validating: ApiSection | undefined
     try {
       if (action === 'save') {
-        const changes: Record<string, unknown> = { ...models }
+        const changes: Record<string, unknown> = { ...models, ...performance }
         if (imageDraft !== undefined) {
           validating = 'imageApi'
           Object.assign(changes, imageApiChanges(imageDraft))
@@ -107,19 +125,37 @@ export function Settings({ connections, refresh, close, section }: Props) {
           return
         }
         close()
+      } else if (action === 'free') {
+        setServiceNote(await api('free-comfy'))
       } else if (action === 'comfyui' && connections) {
+        let next = connections
+        // Starting a service applies only these preferences, never unrelated API drafts or keys.
+        if (service !== 'h3' && service !== 'sound' && Object.keys(performance).length) {
+          next = await api<Connections>('config', performance)
+          refresh(next)
+          try {
+            saveModelDefaults(next)
+          } catch {
+            throw Error('本次推理设置已生效，但无法保存到本机，请检查存储空间。')
+          }
+          setPerformance({})
+        }
         const state = await api<NonNullable<Connections['media']>['comfyui']>(
           'start-comfy',
-          service === 'h3'
-            ? { h3: true }
-            : service === 'sound'
-              ? { model: wanSoundModel.id }
-              : comfy?.canStart14
-                ? { model: wan14Model.id }
-                : {},
+          service === 'restart'
+            ? { restart: true }
+            : service === 'h3'
+              ? { h3: true }
+              : service === 'sound'
+                ? { model: wanSoundModel.id }
+                : comfy?.canStart14
+                  ? { model: wan14Model.id }
+                  : {},
         )
-        refresh({ ...connections, media: { ...connections.media, comfyui: state } })
-        setNote('已启动本机 ComfyUI，请查看各模型的接入状态。')
+        refresh({ ...next, media: { ...next.media, comfyui: state } })
+        setServiceNote(
+          service === 'restart' ? '已切换本机推理模式。' : '本机 ComfyUI 已连接，请查看各模型的接入状态。',
+        )
       } else if (action === 'refresh') {
         refresh(await api<Connections>('status', { refresh: true }))
         setNote('已刷新连接状态。')
@@ -131,7 +167,8 @@ export function Settings({ connections, refresh, close, section }: Props) {
         setErrorSection(validating)
         openApi(validating)
       }
-      setError(message(e))
+      if (action === 'comfyui' || action === 'free') setServiceError(message(e))
+      else setError(message(e))
     } finally {
       setBusy('')
     }
@@ -346,7 +383,100 @@ export function Settings({ connections, refresh, close, section }: Props) {
           </section>
           <OpenListSettings />
           <section className="local-media-service" aria-label="本机 ComfyUI">
-            <strong>ComfyUI 本机</strong>
+            <div className="row spread wrap">
+              <strong>ComfyUI 本机</strong>
+              {active ? (
+                <small className="access-ready">
+                  运行中 · {active.profile === 's2v' ? 'S2V 专用' : comfyProfiles[active.profile]} · 端口{' '}
+                  {active.port}
+                </small>
+              ) : comfy?.port ? (
+                <small>外部服务 · 启动参数由该服务管理</small>
+              ) : null}
+              {(activeMode === 'balanced' || activeMode === 'performance') && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void run('free')}
+                  title="仅在服务空闲时卸载权重和节点缓存，保留原片与任务记录"
+                >
+                  {busy === 'free' ? '正在请求释放…' : '释放模型缓存'}
+                </button>
+              )}
+            </div>
+            {serviceNote && <small role="status">{serviceNote}</small>}
+            {serviceError && <small role="alert">{serviceError}</small>}
+            {memory && (
+              <small>
+                上次检测 · 端口 {memory.port} 估计可用显存 {(memory.vramFree / 2 ** 30).toFixed(1)} /{' '}
+                {(memory.vramTotal / 2 ** 30).toFixed(1)} GiB
+                {memory.ramFree !== undefined &&
+                  ' · 可用内存 ' + (memory.ramFree / 2 ** 30).toFixed(1) + ' GiB'}
+                {(memory.vramFree < 8 * 2 ** 30 ||
+                  (memory.ramFree !== undefined && memory.ramFree < 16 * 2 ** 30)) &&
+                  '。余量较少，建议等其他渲染完成再生成。缓存也会占用显存。'}
+              </small>
+            )}
+            <div className="comfy-preferences">
+              <label>
+                本机推理模式
+                <select
+                  aria-label="本机推理模式"
+                  value={profile}
+                  onChange={(e) =>
+                    setPerformance({ ...performance, comfyProfile: e.target.value as ComfyProfile })
+                  }
+                >
+                  {Object.entries(comfyProfiles).map(([key, name]) => (
+                    <option key={key} value={key}>
+                      {name}
+                      {key === defaultComfyProfile && '（默认）'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Wan 注意力
+                <select
+                  aria-label="Wan 注意力"
+                  value={attention}
+                  onChange={(e) =>
+                    setPerformance({ ...performance, wanAttention: e.target.value as WanAttention })
+                  }
+                >
+                  {Object.entries(wanAttentionOptions).map(([key, name]) => (
+                    <option key={key} value={key}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <small>
+              {profile === 'low'
+                ? '沿用原启动参数，CPU 编码文本，关闭节点缓存。'
+                : profile === 'performance'
+                  ? '自动调度显存和缓存，允许异步卸载。与其他 3D 软件同时渲染时可能明显变慢。'
+                  : '优先用 GPU 编码文本，复用模型和参考图。'}
+              工作室下次启动普通服务时应用此模式。
+            </small>
+            <small>
+              注意力保存后仅影响新提交的 Wan 5B / A14B。
+              {attention === 'auto' && '性能模式优先用 INT8，其余模式用原生注意力。'}
+              {attention === 'sol' && 'Sol 用于较长序列，短镜头可能回退原生。'}
+              {(attention === 'sol' ||
+                attention === 'int8' ||
+                (attention === 'auto' && profile === 'performance')) &&
+                '缺少节点时用原生注意力。加速可能改变画面细节和动作。'}
+            </small>
+            {activeMode && activeMode !== profile && (
+              <div className="row spread wrap">
+                <small>当前仍为{comfyProfiles[activeMode]}模式。仅在队列空闲时切换。</small>
+                <button type="button" className="btn" onClick={() => void run('comfyui', 'restart')}>
+                  {busy === 'comfyui' ? '正在切换…' : '应用并重启本机服务'}
+                </button>
+              </div>
+            )}
             <div className="local-models">
               {[
                 ...comfyImageModels.map(({ id, label }) => ({

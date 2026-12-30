@@ -1,4 +1,4 @@
-import { randomUUID, randomInt } from 'node:crypto'
+import { createHash, randomUUID, randomInt } from 'node:crypto'
 import timers from 'node:timers/promises'
 import { withDeadline } from './deadline.ts'
 import {
@@ -11,7 +11,15 @@ import {
   type Environment,
 } from './local-video.ts'
 import { modelFetch } from './model-transport.ts'
-import { installed, releaseManagedModels, soundProfileAvailable } from './comfy-service.ts'
+import {
+  installed,
+  managedComfy,
+  markManagedModels,
+  releaseManagedModels,
+  soundProfileAvailable,
+} from './comfy-service.ts'
+import { planWanAttention } from '../src/comfyPerformance.ts'
+import { wanCapabilities, withWanAttention } from './wan-attention.ts'
 import { comfyImageTimeout, comfyVideoTimeout } from '../src/timeouts.ts'
 import {
   imageFiles,
@@ -26,7 +34,7 @@ import { soundFiles, soundNodes, wanSoundWorkflow } from './wan-sound.ts'
 import { checkedSoundInput, checkedSpeech } from './wan-input.ts'
 import { wanSoundModel, comfyVideoModels, wan14Model, wanModel, h3Model } from '../src/media.ts'
 import { h3AudioNodes, h3AudioVae, h3Dimensions, h3Files, h3Nodes, h3Workflow } from './h3-workflow.ts'
-import { h3Port, h3Profile, releaseManagedH3 } from './h3-service.ts'
+import { h3Port, h3Profile, isManagedH3, markManagedH3, releaseManagedH3 } from './h3-service.ts'
 import {
   lightx2vFiles,
   wanFiles,
@@ -123,6 +131,7 @@ async function probe(
     gpu: version(gpu?.name),
   })
   const info = await json(port, '/object_info', signal)
+  const attention = wanCapabilities(info, gpu?.name)
   function check(
     nodes: string[],
     files: { unet: string; clip: string; vae: string } | typeof wan14Files,
@@ -217,7 +226,13 @@ async function probe(
       }
     }
     const firstLast = large && !!info?.WanFirstLastFrameToVideo?.input?.optional?.end_image
-    return { port, ready: true, detail: '本机端口 ' + port, ...(large ? { firstLast } : {}) }
+    return {
+      port,
+      ready: true,
+      detail: '本机端口 ' + port,
+      ...(large ? { firstLast } : {}),
+      ...(large || files === wanFiles ? { attention } : {}),
+    }
   }
   const images = Object.fromEntries(imageIds.map((id) => [id, check(imageNodes[id], imageFiles[id])]))
   const hint =
@@ -234,8 +249,26 @@ async function probe(
     [wanSoundModel.id]: check(soundNodes, soundFiles),
     [h3Model.id]: check(h3Nodes, h3Files),
   }
+  // This is a point-in-time estimate from the service, including reclaimable
+  // allocations. It is not the process's dedicated GPU memory usage.
+  const memory =
+    Number.isSafeInteger(gpu?.vram_free) &&
+    Number.isSafeInteger(gpu?.vram_total) &&
+    gpu.vram_total > 0 &&
+    gpu.vram_free >= 0 &&
+    gpu.vram_free <= gpu.vram_total
+      ? {
+          port,
+          vramFree: gpu.vram_free,
+          vramTotal: gpu.vram_total,
+          ramFree:
+            Number.isSafeInteger(stats.system.ram_free) && stats.system.ram_free >= 0
+              ? stats.system.ram_free
+              : undefined,
+        }
+      : undefined
   // Legacy clients only understand the top-level 5B status.
-  return { ...video, images, videos, lightx2v, model: video.ready ? wanModel.id : undefined }
+  return { ...video, images, videos, lightx2v, memory, model: video.ready ? wanModel.id : undefined }
 }
 
 export async function comfyStatus(
@@ -291,9 +324,12 @@ export async function comfyStatus(
   const canStart14 = !!results[0] && !results[1] && !videos[wan14Model.id].ready && installed(true)
   // The model and both LoRAs must be visible together on a single port.
   const lightx2v = best(results.filter((r) => r?.videos?.[wan14Model.id]?.ready).map((r) => r?.lightx2v))
+  const managed = managedComfy()
   return {
     ...main,
     localRuns: true,
+    managed,
+    memory: managed ? results.find((r) => r?.memory?.port === managed.port)?.memory : main.memory,
     images,
     videos,
     canStart14,
@@ -330,9 +366,18 @@ async function upload(
     !/^[A-Za-z0-9+/]+={0,2}$/.test(frame.data)
   )
     throw Error('ComfyUI 首帧需要 PNG、JPEG 或 WebP 图片。')
-  const filename = 'muxu_' + token + '.' + ext
+  const bytes = Buffer.from(frame.data, 'base64')
+  // LoadImage keys its cache on the filename. Always upload (without
+  // overwrite) so Comfy can verify the bytes or replace a removed input.
+  // Never change the naming contract of externally operated instances.
+  const service = managedComfy()
+  const cache =
+    (service?.port === port && (service.profile === 'balanced' || service.profile === 'performance')) ||
+    isManagedH3(port)
+  const name = cache ? createHash('sha256').update(bytes).digest('hex') : token
+  const filename = 'muxu_' + name + '.' + ext
   const form = new FormData()
-  form.append('image', new Blob([Buffer.from(frame.data, 'base64')], { type: frame.mime_type }), filename)
+  form.append('image', new Blob([bytes], { type: frame.mime_type }), filename)
   form.append('type', 'input')
   const result = await json(port, '/upload/image', signal, { method: 'POST', body: form })
   if (result?.name !== filename || result?.subfolder || result?.type !== 'input')
@@ -377,6 +422,14 @@ function resultFile(record: any, token: string, png: boolean) {
   )
 }
 
+async function prepareInstance(port: Port) {
+  // Preserve the allocator and cached nodes on the selected port.
+  await Promise.all([
+    port === h3Port ? undefined : releaseManagedH3(),
+    port === managedComfy()?.port ? undefined : releaseManagedModels(),
+  ])
+}
+
 async function execute(
   input: VideoInput,
   signal: AbortSignal,
@@ -414,15 +467,15 @@ async function execute(
   if (input.requireOptimizedSound && (!s2v || port !== 8000 || !state.soundOptimized))
     throw Error('S2V 对照实验需要 8000 端口上的优化实例，已停止提交。')
   const environment = env.get(port)
+  const profile = snapshot.managed?.port === port ? snapshot.managed.profile : undefined
+  if (environment && profile) environment.profile = profile
   if (environment) environment.soundOptimized = state.soundOptimized
   if (input.endFrame && !state.firstLast)
     throw Error('当前 ComfyUI 缺少 WanFirstLastFrameToVideo，请更新组件或关闭本镜尾帧。')
   if (controls && (controls.speechStrength || controls.poseStrength) && !state.wanDeltas)
     throw Error('请运行 npm run comfy:s2v 安装权重增量，或将权重恢复为原始值。')
-  if (h3) {
-    await assertH3Idle(env, signal)
-    if (port === h3Port) await releaseManagedModels()
-  } else await releaseManagedH3()
+  if (h3) await assertH3Idle(env, signal)
+  await prepareInstance(port)
   const token = randomUUID()
   const image = input.frame ? await upload(port, input.frame, token, signal) : undefined
   if (h3 && image) {
@@ -478,7 +531,19 @@ async function execute(
   const graph = smoke
     ? wanSmokeWorkflow(brief)
     : wanWorkflow({ ...brief, ratio: input.ratio, seconds: input.seconds, resolution: input.resolution })
-  return submit(port, token, graph, signal, false, observer, environment)
+  const backend = smoke
+    ? 'native'
+    : planWanAttention(
+        state,
+        snapshot.managed,
+        input.wanAttention,
+        model.id === wan14Model.id,
+        input.ratio,
+        input.seconds,
+        input.resolution,
+      ).backend
+  if (environment) environment.wanAttention = backend
+  return submit(port, token, withWanAttention(graph, backend), signal, false, observer, environment)
 }
 
 type ImageInput = {
@@ -488,7 +553,6 @@ type ImageInput = {
   refs: NonNullable<VideoInput['frame']>[]
 }
 export async function comfyImage(input: ImageInput, signal: AbortSignal, smoke = false) {
-  await releaseManagedH3()
   if (input.refs.length > (input.model === 'z-image-turbo' ? 0 : 2))
     throw Error('Z-Image Turbo 仅支持文生图，FLUX.2 Klein 最多使用两张参考图。')
   return withDeadline(signal, comfyImageTimeout, 'ComfyUI 图片生成', async (deadline) => {
@@ -496,6 +560,7 @@ export async function comfyImage(input: ImageInput, signal: AbortSignal, smoke =
     deadline.throwIfAborted()
     const port = ports.find((p) => p === state?.port)
     if (!state?.ready || !port) throw Error(state?.detail || '请确认本机图片模型是否已安装。')
+    await prepareInstance(port)
     const token = randomUUID()
     const images: string[] = []
     for (const frame of input.refs) images.push(await upload(port, frame, randomUUID(), deadline))
@@ -525,6 +590,8 @@ async function submit(
   let job = token
   try {
     observer?.before(port, token, graph, environment)
+    markManagedModels(port)
+    markManagedH3(port)
     const response = await json(port, '/prompt', signal, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

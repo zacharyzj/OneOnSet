@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 from threading import BoundedSemaphore
 
@@ -225,8 +226,8 @@ def read_input():
     return data
 
 
-def request():
-    payload = json.loads(read_input().decode("utf-8-sig"))
+def request(raw=None):
+    payload = json.loads((read_input() if raw is None else raw).decode("utf-8-sig"))
     if not isinstance(payload, dict):
         raise ValueError("需要 JSON 对象。")
     prompt, seconds, output = (payload.get(name) for name in ("prompt", "seconds", "output"))
@@ -269,11 +270,8 @@ def load_engine():
     return OfflineEngine, GenerationConfig, GenerationParams, generate_music
 
 
-def run():
-    prompt, seconds, output = request()
-    ready, detail = status()
-    if not ready:
-        raise RuntimeError(detail)
+@cache
+def service():
     engine, config, params, generate = load_engine()
     handler = engine()
     info, ok = handler.initialize_service(
@@ -281,6 +279,15 @@ def run():
     )
     if not ok:
         raise RuntimeError(f"配乐模型加载失败。{info}")
+    return handler, config, params, generate
+
+
+def run(raw=None):
+    prompt, seconds, output = request(raw)
+    ready, detail = status()
+    if not ready:
+        raise RuntimeError(detail)
+    handler, config, params, generate = service()
     result = generate(
         handler, None,
         params(
@@ -331,7 +338,7 @@ def main():
         parser.error("只有 setup 支持 deps 或 models 参数。")
     if args.action == "status":
         ready, detail = status()
-        print(json.dumps(dict(ready=ready, detail=detail), ensure_ascii=False))
+        print(json.dumps(dict(ready=ready, resident=1, detail=detail), ensure_ascii=False))
         return
     if args.action == "setup":
         HOME.mkdir(parents=True, exist_ok=True)

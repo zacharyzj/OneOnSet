@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { existsSync, closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -6,6 +7,8 @@ import { componentRoot } from './component-root.ts'
 import { wan14Files, wanFiles } from './comfy-workflow.ts'
 import { soundFiles } from './wan-sound.ts'
 import { imageFiles } from './comfy-image-workflow.ts'
+import { ComfyMemory, idleComfyQueue } from './comfy-memory.ts'
+import { defaultComfyProfile, isComfyProfile, type ComfyProfile } from '../src/comfyPerformance.ts'
 
 // The desktop launcher uses only a registered installation. Separately
 // running ComfyUI services are detected without changing their lifecycle.
@@ -14,6 +17,18 @@ const python = join(home, 'python_embeded', 'python.exe')
 const comfy = join(home, 'ComfyUI')
 let managed: ChildProcess | undefined
 let managedPort = 8188
+let managedProfile: ComfyProfile | 's2v' = defaultComfyProfile
+let memory = new ComfyMemory()
+
+export function managedComfy() {
+  return managed?.pid && managed.exitCode === null && !managed.killed
+    ? { port: managedPort, profile: managedProfile }
+    : undefined
+}
+
+export function markManagedModels(port: number) {
+  if (managedComfy()?.port === port) memory.used()
+}
 
 // These pins are bundled into the desktop executable. Never trust a manifest,
 // a loader name or an installer script in the registered directory at launch.
@@ -95,8 +110,20 @@ export function hasComfyModels(models: string, gguf: boolean, only14 = false) {
   )
 }
 
-export function comfyArgs(dir: string, port = 8188, sound = false) {
+export function comfyArgs(
+  dir: string,
+  port = 8188,
+  sound = false,
+  profile: ComfyProfile = defaultComfyProfile,
+) {
   if (port !== 8188 && port !== 8000) throw Error('ComfyUI 端口仅支持 8188 或 8000。')
+  if (!isComfyProfile(profile)) throw Error('请选择有效的本机推理模式。')
+  const low = sound || profile === 'low'
+  const fast = !sound && profile === 'performance'
+  const gguf = verifiedLoader(dir)
+  // This is a process-wide option. Allow room for both GGUF expert passes
+  // on installations that actually have A14B, without penalizing 5B-only setups.
+  const large = !low && gguf && hasComfyModels(join(dir, 'models'), true, true)
   const args = [
     '-s',
     '-B',
@@ -112,16 +139,19 @@ export function comfyArgs(dir: string, port = 8188, sound = false) {
     '--disable-all-custom-nodes',
     '--offline',
     '--disable-metadata',
-    '--lowvram',
-    '--disable-dynamic-vram',
-    '--disable-async-offload',
+    // LOW_VRAM + static placement forces even small text encoders onto CPU.
+    // Keep that combination only for the compatibility and dedicated S2V profiles.
+    ...(low ? ['--lowvram'] : []),
+    ...(fast ? [] : ['--disable-dynamic-vram', '--disable-async-offload']),
     '--reserve-vram',
-    sound ? '4.5' : '1.5',
-    ...(sound ? ['--disable-cuda-malloc'] : []),
-    '--cache-none',
-    '--disable-pinned-memory',
+    sound || large ? '4.5' : '1.5',
+    ...(sound || (large && !fast) ? ['--disable-cuda-malloc'] : []),
+    // Reuse unchanged nodes while letting ComfyUI evict cached results under
+    // host memory pressure, especially when switching image and video models.
+    ...(low ? ['--cache-none'] : []),
+    ...(fast ? [] : ['--disable-pinned-memory']),
   ]
-  if (verifiedLoader(dir)) {
+  if (gguf) {
     // A manual ComfyUI run may leave bytecode beside the loader. -B stops
     // writes only. Redirect reads under a regular file where no cache can exist.
     const path = join(dir, 'custom_nodes', loader)
@@ -171,14 +201,19 @@ export function comfyEnvironment() {
   return env
 }
 
-export function launchComfy(background: boolean, port = 8188, sound = false) {
+export function launchComfy(
+  background: boolean,
+  port = 8188,
+  sound = false,
+  profile: ComfyProfile = defaultComfyProfile,
+) {
   if (!installed()) throw Error('请先安装本机图片或视频模型，桌面版需运行 npm run local:link 并重启。')
   if (managed && managedPort !== port)
     throw Error('请等当前任务完成后重启 OneOnSet，让本机 ComfyUI 加载新节点。')
   if (managed) return managed
   const log = background ? openSync(join(home, '..', 'comfy.log'), 'a') : undefined
   try {
-    const child = spawn(python, comfyArgs(comfy, port, sound), {
+    const child = spawn(python, comfyArgs(comfy, port, sound, profile), {
       cwd: home,
       env: comfyEnvironment(),
       windowsHide: true,
@@ -186,6 +221,8 @@ export function launchComfy(background: boolean, port = 8188, sound = false) {
     })
     managed = child
     managedPort = port
+    managedProfile = sound ? 's2v' : profile
+    memory = new ComfyMemory()
     const close = () => {
       if (managed === child) managed = undefined
     }
@@ -198,16 +235,39 @@ export function launchComfy(background: boolean, port = 8188, sound = false) {
 }
 
 export async function releaseManagedModels() {
-  if (!managed?.pid || managed.exitCode !== null) return
-  await fetch('http://127.0.0.1:' + managedPort + '/free', {
-    method: 'POST',
-    redirect: 'error',
-    signal: AbortSignal.timeout(8000),
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ unload_models: true, free_memory: true }),
-  })
-    .then((r) => r.body?.cancel())
-    .catch(() => {})
+  if (managedComfy()) await memory.release(managedPort)
+}
+
+export async function clearComfyCache(signal: AbortSignal) {
+  const active = managedComfy()
+  if (!active || (active.profile !== 'balanced' && active.profile !== 'performance'))
+    throw Error('仅能释放工作室启动的均衡或性能模式缓存。')
+  const state = await memory.release(active.port, signal)
+  signal.throwIfAborted()
+  if (state === 'busy') throw Error('无法确认本机队列空闲，请稍后再试。')
+  if (state === 'failed') throw Error('释放缓存请求未确认，请刷新服务状态后重试。')
+  return state === 'empty' ? '没有待释放的工作室模型缓存。' : '已请求释放模型缓存，下次生成会重新加载模型。'
+}
+
+// Called only inside the app's exclusive render queue, on an explicit user action.
+export async function restartComfy(profile: ComfyProfile, signal: AbortSignal) {
+  const child = managed
+  const active = managedComfy()
+  if (!child || !active || active.profile === 's2v') throw Error('仅能切换工作室启动的普通 ComfyUI 服务。')
+  if (!isComfyProfile(profile) || !installed()) throw Error('请检查推理模式和本机组件。')
+  if (active.profile === profile) return child
+  const idle = await idleComfyQueue(active.port, AbortSignal.any([signal, AbortSignal.timeout(8000)])).catch(
+    () => false,
+  )
+  signal.throwIfAborted()
+  if (!idle || child !== managed || !managedComfy()) throw Error('无法确认本机队列空闲，请稍后再切换模式。')
+  const stopped = once(child, 'close', { signal: AbortSignal.timeout(15000) })
+  if (!child.kill()) {
+    stopped.catch(() => {})
+    throw Error('未能停止工作室启动的 ComfyUI 服务。')
+  }
+  await stopped
+  return launchComfy(true, active.port, false, profile)
 }
 
 process.once('exit', () => {

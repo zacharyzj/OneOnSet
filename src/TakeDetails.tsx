@@ -2,6 +2,7 @@ import { shotTimeline } from './shotTimeline.ts'
 import { snapshot } from './localTake.ts'
 import { playable } from './sound.ts'
 import { wanLabel, h3Model } from './media.ts'
+import { comfyProfiles, isComfyProfile, isWanAttention, wanAttentionOptions } from './comfyPerformance.ts'
 import type { Shot } from './types.ts'
 
 const labels = { approved: '通过', pending: '复核中', rejected: '未通过', uncertain: '未判定' }
@@ -60,6 +61,7 @@ export function TakeDetails({
         if (!v?.video || (name === '上次通过' && v.renderRun?.id === shot.alternative?.renderRun?.id))
           return null
         const r = v.renderRun
+        const env = r?.recipe?.environment
         const post = playable(v as Shot)
         return (
           <div key={name}>
@@ -69,6 +71,8 @@ export function TakeDetails({
                 wanLabel(r.model) +
                   (r.model === h3Model.id ? (r.h3Audio ? ' · 配音引导' : ' · 仅图文') : '') +
                   (r.h3Continued ? ' · 接前镜尾帧' : '') +
+                  (isComfyProfile(env?.profile) ? ' · ' + comfyProfiles[env.profile] + '模式' : '') +
+                  (isWanAttention(env?.wanAttention) ? ' · ' + wanAttentionOptions[env.wanAttention] : '') +
                   ' · 种子 ' +
                   r.seed +
                   (r.motionFrames ? ' · 接续 ' + r.motionFrames + ' 帧' : '')}

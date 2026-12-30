@@ -1,7 +1,12 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import type { Connections } from '../src/api.ts'
-import { loadAgentDefaults, saveAgentDefaults, loadModelDefaults } from '../src/agentSettings.ts'
+import {
+  loadAgentDefaults,
+  saveAgentDefaults,
+  loadModelDefaults,
+  saveModelDefaults,
+} from '../src/agentSettings.ts'
 import { perform, steps } from '../src/generate.ts'
 import { emptyEpisode, makeProject, presets } from '../src/project.ts'
 import {
@@ -37,6 +42,36 @@ const legacyCustom = {
   key: 'private-key',
   references: true,
 } as const
+
+test('只记住合法的推理模式与注意力选项，不重放服务状态或外部参数', (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const items = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (name: string) => items.get(name),
+      setItem: (name: string, value: string) => items.set(name, value),
+    },
+  })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+  const choices = { comfyProfile: 'performance', wanAttention: 'sol' } as const
+  saveModelDefaults({ ...connections, ...choices })
+  assert.deepEqual(loadModelDefaults(), choices)
+  items.set(
+    'muxu.service-models.v2',
+    JSON.stringify({
+      comfyProfile: '--highvram',
+      wanAttention: 'constructor',
+      managed: { port: 8188 },
+      geminiKey: 'private',
+      imageModel: 'valid',
+    }),
+  )
+  assert.deepEqual(loadModelDefaults(), { imageModel: 'valid' })
+})
 
 test('自定义图片 API 始终可选，模型只读跟随服务端，不能作为视频服务', () => {
   const choice = mediaChoices('image').find((c) => c.provider === 'custom')

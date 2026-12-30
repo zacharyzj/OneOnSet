@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
+from functools import cache
 import hashlib
 from importlib.metadata import distributions
 import io
@@ -254,6 +255,7 @@ def mouth_hint(request):
     raise JobError("嘴部定位超出画面，请重新点选。")
 
 
+@cache
 def prepare_worker():
     # The official face parser expects ./models. Only load the verified subset of the repo.
     os.chdir(HOME)
@@ -505,6 +507,7 @@ def face_locator(width, height, hint=None, need_lips=False):
     return locate
 
 
+@cache
 def face_parser(device):
     import torch
     from musetalk.utils.face_parsing import FaceParsing
@@ -671,6 +674,37 @@ def local_module(name):
     return module
 
 
+@cache
+def latent_model():
+    adapter = local_module("latent_worker")
+    setup = local_module("setup-latentsync")
+    setup.verified()
+    return adapter.LatentSync(setup, MODELS)
+
+
+def whisper_model(device):
+    import torch
+    from transformers import WhisperModel
+    from musetalk.utils.audio_processor import AudioProcessor
+    processor = AudioProcessor("models/whisper")
+    whisper = WhisperModel.from_pretrained("models/whisper", local_files_only=True)
+    whisper.to(device=device, dtype=torch.float16).eval()
+    return processor, whisper
+
+
+@cache
+def muse_model(device):
+    from musetalk.models.unet import UNet
+    from musetalk.models.vae import VAE as MuseVAE
+    model = UNet("models/musetalkV15/musetalk.json", "models/musetalkV15/unet.pth",
+                 use_float16=True, device=device)
+    model.model.eval()
+    position = model.pe.half().to(device)
+    vae = MuseVAE("models/sd-vae", use_float16=True)
+    vae.vae.eval()
+    return model, position, vae
+
+
 def render(video, audio, output, hint=None, timing=("musetalk", 0, None, 0), segments=None):
     prepare_worker()
     import torch
@@ -684,12 +718,9 @@ def render(video, audio, output, hint=None, timing=("musetalk", 0, None, 0), seg
     if not torch.cuda.is_available():
         raise JobError("本机口型同步需要可用的 NVIDIA GPU。")
     if model_name == "latentsync":
-        adapter = local_module("latent_worker")
-        setup = local_module("setup-latentsync")
         try:
-            setup.verified()
             with torch.inference_mode(), tempfile.TemporaryDirectory(dir=output.parent) as temp:
-                runner = adapter.LatentSync(setup, MODELS)
+                runner = latent_model()
                 if segments is None:
                     predictions = runner.predict(video, info, drive, speaking, locate, Path(temp))
                 else:
@@ -703,16 +734,10 @@ def render(video, audio, output, hint=None, timing=("musetalk", 0, None, 0), seg
         return
     import cv2
     from scipy.signal import resample_poly
-    from transformers import WhisperModel
-    from musetalk.models.unet import UNet
-    from musetalk.models.vae import VAE as MuseVAE
-    from musetalk.utils.audio_processor import AudioProcessor
     from musetalk.utils.blending import get_image
     device = torch.device("cuda:0")
     with torch.inference_mode():
-        processor = AudioProcessor("models/whisper")
-        whisper = WhisperModel.from_pretrained("models/whisper", local_files_only=True)
-        whisper.to(device=device, dtype=torch.float16).eval()
+        processor, whisper = whisper_model(device)
         signal = resample_poly(drive, 2, 3)
         features = processor.feature_extractor(signal, return_tensors="pt", sampling_rate=16000).input_features
         # Passing 16 directly adds 8 tokens of left padding instead of 4.
@@ -725,12 +750,7 @@ def render(video, audio, output, hint=None, timing=("musetalk", 0, None, 0), seg
             raise JobError("配音与视频时长对齐失败。") from None
         del whisper, processor, features
         torch.cuda.empty_cache()
-        model = UNet("models/musetalkV15/musetalk.json", "models/musetalkV15/unet.pth",
-                     use_float16=True, device=device)
-        model.model.eval()
-        position = model.pe.half().to(device)
-        vae = MuseVAE("models/sd-vae", use_float16=True)
-        vae.vae.eval()
+        model, position, vae = muse_model(device)
         parser = None if hint else face_parser(device)
         timestep = torch.tensor([0], device=device)
 
@@ -784,7 +804,7 @@ def main():
             latent, note = local_module("setup-latentsync").status()
         except (ImportError, OSError, ValueError):
             latent, note = False, "需要安装 LatentSync。"
-        print(json.dumps(dict(ready=ready, ok=ready, detail=detail, segmented=True,
+        print(json.dumps(dict(ready=ready, ok=ready, resident=1, detail=detail, segmented=True,
                               latentsync=dict(ready=latent, detail=note)), ensure_ascii=False), flush=True)
         return 0
     data = sys.stdin.buffer.read(16385)
@@ -801,12 +821,17 @@ def main():
         return subprocess.run([PYTHON, "-I", "-B", Path(__file__).resolve(), "run"],
                               cwd=HOME, input=data, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
     if timing[0] == "musetalk":
-        for name, (_, size, digest) in WEIGHTS.items():
-            if not matches(MODELS / name, size, digest):
-                raise JobError("MuseTalk 模型校验失败，请重新安装。")
+        verify_muse()
     render(*paths, timing=timing, segments=segments)
     report(True, "口型同步完成。")
     return 0
+
+
+@cache
+def verify_muse():
+    for name, (_, size, digest) in WEIGHTS.items():
+        if not matches(MODELS / name, size, digest):
+            raise JobError("MuseTalk 模型校验失败，请重新安装。")
 
 
 if __name__ == "__main__":

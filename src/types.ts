@@ -1,3 +1,5 @@
+import type { ComfyProfile, WanCapabilities } from './comfyPerformance.ts'
+
 export const providerIds = ['codex', 'antigravity', 'harness', 'gemini', 'deepseek'] as const
 export type Provider = (typeof providerIds)[number] | 'demo'
 export type TextCLI = 'antigravity' | 'harness'
@@ -21,6 +23,7 @@ export type ComfyModelStatus = {
   wanDeltas?: boolean
   h3Audio?: boolean
   soundOptimized?: boolean
+  attention?: WanCapabilities
 }
 export type ComfyStatus = {
   ready: boolean
@@ -32,6 +35,8 @@ export type ComfyStatus = {
   canStartSound?: boolean
   canStartH3?: boolean
   localRuns?: boolean
+  managed?: { port: number; profile: ComfyProfile | 's2v' }
+  memory?: { port: number; vramFree: number; vramTotal: number; ramFree?: number }
   lightx2v?: ComfyModelStatus
   images?: Partial<Record<ComfyImageModel, ComfyModelStatus>>
   videos?: Partial<Record<ComfyVideoModel, ComfyModelStatus>>

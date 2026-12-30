@@ -1,12 +1,14 @@
 import type { Config, status } from '../server/providers.ts'
 import type { CustomImageStatus } from './customImage.ts'
+import type { ComfyPreferences } from './comfyPerformance.ts'
 import type { CustomVideoStatus } from './customVideo.ts'
 import { isTimeout } from './timeouts.ts'
 import { isTextCLI, type ComfyStatus, type ModelOption, type Provider, type TextCLI } from './types.ts'
 
 type Providers = Awaited<ReturnType<typeof status>>
 export type ApiSection = 'imageApi' | 'videoApi'
-export type Connections = {
+export type Connections = ComfyPreferences & {
+  workers?: ReturnType<typeof import('../server/local-render.ts').localWorkerStatus>
   desktop?: boolean
   automation?: boolean
   media?: {
