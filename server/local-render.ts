@@ -9,7 +9,7 @@ import { withDeadline } from './deadline.ts'
 import type { FaceReport, SoundTool } from '../src/sound.ts'
 import { musicTimeout, postprocessTimeout, speechTimeout, syncTimeout } from '../src/timeouts.ts'
 
-import { cpuResident, gpuResident, localEnvironment, stopOwnedProcess, type ResidentKey, type ResidentSlot } from './resident-worker.ts'
+import { cpuResident, gpuResident, localEnvironment, stopOwnedProcess, type ResidentKey, type ResidentSlot, type ResidentCapabilities } from './resident-worker.ts'
 import type { ComfyPreferences } from '../src/comfyPerformance.ts'
 
 // One FIFO for CUDA across every open project, plus one bounded CPU lane.
@@ -116,21 +116,13 @@ const limits = {
 const effects = ['restoreFaces', 'deflicker', 'upscale', 'interpolate'] as const
 const effectNames = { restoreFaces: 'KEEP 修脸', deflicker: '减闪', upscale: '超分辨率', interpolate: '补帧' }
 const missingKeep = 'KEEP 修脸未就绪，请在组件目录运行 npm run local:keep，或取消勾选。'
-type WorkerResult = Partial<Record<(typeof effects)[number], boolean>> & {
-  resident?: number
+type WorkerResult = Partial<Record<(typeof effects)[number], boolean>> & ResidentCapabilities & {
   tensorrt?:string[]
   retryNative?:boolean
   backend?:'tensorrt'|'native'|'fallback'
   faceReport?: FaceReport
   timing?: import('../src/sound.ts').TimingReport
-  ready?: boolean
-  clone?: { ready?: boolean }
-  instructed?: { ready?: boolean }
-  design?: { ready?: boolean }
-  align?: { ready?: boolean }
   words?: { text: string; start: number; end: number }[]
-  latentsync?: { ready?: boolean; detail?: string }
-  segmented?: boolean
   ok?: boolean
   detail?: string
   seconds?: number
@@ -577,14 +569,14 @@ export async function soundRequest(data: Record<string, unknown>, signal: AbortS
     optional ?? (worker==='speech' ? 'qwen' : worker==='sync' ? args.model==='latentsync'?'latent':'muse':
     worker==='music'||worker==='kokoro'?worker:undefined)
   const work = async (deadline: AbortSignal) => {
-    const state = await invoke(worker, 'status', {}, deadline)
+    const state:WorkerResult = (key && slot.capabilities(key)) ?? await invoke(worker, 'status', {}, deadline)
     const execute=async (params:object):Promise<WorkerResult>=>{
       const mode=kind==='align'?'align':'run'
       if(!key||state.resident!==1||!fs.existsSync(join(root,'scripts','resident_worker.py'))){
         await slot.release()
         return invoke(worker,mode,params,deadline)
       }
-      const result=await slot.run(key,params,deadline)
+      const result=await slot.run(key,params,deadline,state)
       if(!result.ok)throw failure(worker,mode,params,typeof result.detail==='string'?result.detail:'')
       return result
     }

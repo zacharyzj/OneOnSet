@@ -57,10 +57,14 @@ test('CPU 与 GPU 各自串行，取消排队和任务失败互不阻塞，忙�
 test('常驻组件按模型复用，切换前退出，异常协议与崩溃均可恢复',async t=>{
  const {slot,keys}=fake()
  t.after(()=>slot.shutdown())
- assert.equal((await slot.run('qwen',{text:'two lines\n你好',noise:true},signal)).detail,'1')
+ const caps={ready:true,resident:1}
+ assert.equal((await slot.run('qwen',{text:'two lines\n你好',noise:true},signal,caps)).detail,'1')
+ assert.equal(slot.capabilities('qwen'),caps)
+ assert.equal(slot.capabilities('design'),undefined)
  assert.equal((await slot.run('qwen',{},signal)).detail,'2')
  assert.equal(slot.status()?.model,'Qwen3-TTS 0.6B')
  assert.equal((await slot.run('design',{},signal)).detail,'1')
+ assert.equal(slot.capabilities('qwen'),undefined)
  assert.equal((await slot.run('design',{bad:true},signal)).ok,false)
  assert.equal(slot.status(),undefined)
  for(const mode of ['wrong','crash']){

@@ -64,8 +64,19 @@ function deferred<T>() {
   return {promise,resolve,reject}
 }
 type Response = {ok:boolean;detail?:string}
+export type ResidentCapabilities = {
+  resident?: number
+  ready?: boolean
+  clone?: { ready?: boolean }
+  instructed?: { ready?: boolean }
+  design?: { ready?: boolean }
+  align?: { ready?: boolean }
+  latentsync?: { ready?: boolean; detail?: string }
+  segmented?: boolean
+}
 type WorkerHandle = {
   key: ResidentKey
+  capabilities?: ResidentCapabilities
   child: ChildProcessWithoutNullStreams
   closed: Promise<void>
   pending?: { id:number; resolve:(result:Response)=>void; reject:(error:unknown)=>void }
@@ -89,6 +100,13 @@ export class ResidentSlot {
     const w=this.current
     if(!w || w.closing) return undefined
     return { model:variants[w.key][1], busy:!!w.pending, idleSeconds:this.idleMs/1000 }
+  }
+
+  // Remember a successful installation probe only for the lifetime of this
+  // exact process. Python still validates each request and its inputs.
+  capabilities(key: ResidentKey) {
+    const w=this.current
+    return w && !w.closing && !w.pending && w.key===key ? w.capabilities : undefined
   }
 
   private open(key: ResidentKey) {
@@ -149,7 +167,7 @@ export class ResidentSlot {
     return w.closing
   }
 
-  async run(key:ResidentKey, data:object, signal:AbortSignal):Promise<Response>{
+  async run(key:ResidentKey, data:object, signal:AbortSignal, capabilities?:ResidentCapabilities):Promise<Response>{
     signal.throwIfAborted()
     await this.release(key)
     signal.throwIfAborted()
@@ -169,13 +187,14 @@ export class ResidentSlot {
       const result=await promise
       signal.throwIfAborted()
       keep=result.ok
+      if(keep && capabilities)w.capabilities=capabilities
       return result
     }finally{
       signal.removeEventListener('abort',cancel)
       w.pending=undefined
       if(!keep) await this.close(w,signal.aborted)
       else if(this.current===w) {
-        w.timer=setTimeout(()=>{void this.release()},this.idleMs)
+        w.timer=setTimeout(()=>{if(this.current===w&&!w.pending)void this.close(w)},this.idleMs)
         w.timer.unref()
       }
     }
