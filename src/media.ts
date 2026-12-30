@@ -207,7 +207,7 @@ export function mediaChoices(kind: MediaKind, connections?: Connections): Choice
     const images = comfyImageModels.map((m) => ({ ...m, resolutions: [], status: comfy?.images?.[m.id] }))
     choices.push({
       provider: 'comfyui',
-      label: 'ComfyUI 本机',
+      label: images.some((m) => m.status?.engine === 'sdcpp') ? '本机 · ComfyUI / C++' : 'ComfyUI 本机',
       ready: images.some((m) => m.status?.ready),
       models: images,
     })
@@ -215,7 +215,7 @@ export function mediaChoices(kind: MediaKind, connections?: Connections): Choice
     const videos = comfyVideoModels.map((m) => ({ ...m, status: comfyVideoStatus(comfy, m.id) }))
     choices.push({
       provider: 'comfyui',
-      label: 'ComfyUI 本机',
+      label: videos.some((m) => m.status?.engine === 'sdcpp') ? '本机 · ComfyUI / C++' : 'ComfyUI 本机',
       ready: videos.some((m) => m.status?.ready),
       models: videos,
     })

@@ -44,9 +44,17 @@
 | 高清口型同步   | `npm run local:latentsync` | LatentSync 1.6，先安装 MuseTalk 组件 |
 | 纯音乐配乐     | `npm run local:music`  | ACE-Step 1.5 Turbo                      |
 | 单镜画面增强   | `npm run local:postprocess` | 减闪、RIFE 4.26 补帧、Real-ESRGAN x2plus 超分 |
+| TensorRT 后期 | `npm run local:tensorrt` | 安装独立运行库并在当前显卡构建补帧、超分引擎，需先安装单镜画面增强 |
+| 本机 C++ 引擎 | `npm run local:sdcpp` | 安装固定版本的 stable-diffusion.cpp 和 CUDA 运行库，复用现有模型 |
 | 多人视频修脸   | `npm run local:keep` | KEEP 和 YuNet，默认关闭，限非商业用途 |
 
 图片和 Wan 视频共用便携版 ComfyUI。已有本机服务且模型齐全时，可启动原服务，再到「模型接入」刷新状态。图片与 Wan 使用本机 8188 或 8000 端口，H3 还可使用专用端口 8191。工具包不下载 H3 权重。
+
+### 批量制作与引擎选择
+
+打开「模型接入设置 → 本机批量与推理引擎」。建议保留组件复用和两项自动选择。新设置保存后对下一次提交生效。配音、口型、配乐和后期组件可按需释放。关闭复用后，新任务会各自启动。
+
+批量制作、模型兼容表、资源要求与回退方法见组件目录内的 `docs/acceleration.md`。
 
 ### 本机推理模式
 

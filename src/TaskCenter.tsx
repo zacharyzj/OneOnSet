@@ -23,7 +23,7 @@ import { Modal } from './ui.tsx'
 import './tasks.css'
 
 export type VisitTask = TaskTarget & { id?: string; desk?: boolean; review?: boolean }
-const resources = { gpu: '显卡', text: '文字模型', cloudImage: '云端生图' }
+const resources = { gpu: '显卡', cpu: 'CPU', text: '文字模型', cloudImage: '云端生图' }
 const states = {
   queued: '排队中',
   running: '制作中',
@@ -198,7 +198,10 @@ export function TaskCenter({
             const asset = target.assetId ? project.assets.find((a) => a.id === target.assetId) : undefined
             const handle = manual && background.byId(manual.id)
             const place = position(row)
-            const waitingFor = place && agent?.state !== 'queued' ? resources[manual?.slot ?? 'gpu'] : ''
+            const waitingFor =
+              place && agent?.state !== 'queued'
+                ? resources[background.waitingSlot(manual?.id ?? target.projectId)]
+                : ''
             const active = group(state) === 1
             const problem = group(state) === 2 && state !== 'paused'
             const Icon = active

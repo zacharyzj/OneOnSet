@@ -45,6 +45,49 @@ test('单项目排他，Agent 占用时拒绝手动任务，其他项目的导�
   assert.equal(queue.active, 0)
 })
 
+test('配音 CPU 与显卡跨工程并行，排队、调整优先级与停止只影响对应队列', async () => {
+  const queue = new BackgroundTasks()
+  const signal = new AbortController().signal
+  const audio = { kind: 'sound', title: 'Kokoro', gpu: 'cpu' } as const
+  const gpu = queue.begin('clip', render)!
+  await gpu.step({}, true)
+  assert.equal(queue.begin('clip', audio), undefined)
+  const cpu = queue.begin('voice', audio)!
+  await cpu.step({}, 'cpu')
+  assert.equal(cpu.record.state, 'running')
+  assert.equal(gpu.record.state, 'running')
+  const sequence: string[] = []
+  const other = queue.run('voice2', audio, async () => {
+    sequence.push('voice2')
+  })
+  const stopped = queue.run('voice3', audio, async () => {
+    sequence.push('cancelled')
+  })
+  const agent = queue.withLocal('cpu', 'agent', signal, async () => {
+    sequence.push('agent')
+  })
+  const renderNext = queue.withGpu('clip2', signal, async () => {
+    sequence.push('clip2')
+  })
+  assert.equal(queue.position('voice2'), 1)
+  assert.equal(queue.position('agent'), 3)
+  assert.equal(queue.position('clip2'), 1)
+  assert.equal(queue.waitingSlot('agent'), 'cpu')
+  assert.equal(queue.waitingSlot('clip2'), 'gpu')
+  queue.prioritize('agent')
+  queue.stop('voice3')
+  await stopped
+  assert.equal(queue.position('agent'), 1)
+  assert.equal(queue.position('voice2'), 2)
+  cpu.end()
+  await Promise.all([other, agent])
+  assert.deepEqual(sequence, ['agent', 'voice2'])
+  gpu.end()
+  await renderNext
+  assert.deepEqual(sequence, ['agent', 'voice2', 'clip2'])
+  assert.equal(queue.active, 0)
+})
+
 test('同项目只放行互不冲突的资源，主窗口优先，最后一个窗口结束才解除项目占用', () => {
   const queue = new BackgroundTasks()
   queue.blocked = (id) => id === 'agent'

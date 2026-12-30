@@ -25,8 +25,8 @@ export type TaskTarget = {
   remaining?: string[]
   imageMode?: 'single' | 'pair' | 'sample'
 }
-type Slot = 'gpu' | 'text' | 'cloudImage'
-type StepResource = boolean | Exclude<Slot, 'gpu'>
+type Slot = 'gpu' | 'cpu' | 'text' | 'cloudImage'
+type StepResource = boolean | Slot
 type Options = Omit<TaskTarget, 'projectId'> & {
   title: string
   model?: string
@@ -77,6 +77,7 @@ export class BackgroundTasks {
   private live = new Map<string, TaskHandle>()
   private lanes: Record<Slot, Lane> = {
     gpu: { available: 1, waiting: [] },
+    cpu: { available: 1, waiting: [] },
     text: { available: 2, waiting: [] },
     cloudImage: { available: 2, waiting: [] },
   }
@@ -267,17 +268,24 @@ export class BackgroundTasks {
   }
 
   // Manual work queues by task ID. Agent work still uses the project ID
-  // and shares the GPU lane with manual work.
+  // and shares the local CPU and GPU lanes with manual work.
   private queueEntry(id: string) {
     let task = this.byId(id)
-    if (!task && !this.lanes.gpu.waiting.some((item) => item.id === id)) {
+    const agentLane = (['cpu', 'gpu'] as const).find((slot) =>
+      this.lanes[slot].waiting.some((item) => item.id === id),
+    )
+    if (!task && !agentLane) {
       // Accept the old project key only when the manual task is unambiguous.
       const tasks = this.forProject(id)
       if (tasks.length === 1) task = tasks[0]
     }
-    const waiting = this.lanes[task?.record.slot ?? 'gpu'].waiting
+    const slot = task?.record.slot ?? agentLane ?? 'gpu'
+    const waiting = this.lanes[slot].waiting
     const key = task?.record.id ?? id
-    return { waiting, index: waiting.findIndex((item) => item.id === key) }
+    return { waiting, slot, index: waiting.findIndex((item) => item.id === key) }
+  }
+  waitingSlot(id: string) {
+    return this.queueEntry(id).slot
   }
   position(id: string) {
     return this.queueEntry(id).index + 1
@@ -318,8 +326,11 @@ export class BackgroundTasks {
       this.changed()
     })
   }
-  async withGpu<T>(id: string, signal: AbortSignal, work: () => Promise<T>) {
-    const release = await this.acquire(id, signal)
+  withGpu<T>(id: string, signal: AbortSignal, work: () => Promise<T>) {
+    return this.withLocal('gpu', id, signal, work)
+  }
+  async withLocal<T>(slot: 'cpu' | 'gpu', id: string, signal: AbortSignal, work: () => Promise<T>) {
+    const release = await this.acquire(id, signal, slot)
     try {
       signal.throwIfAborted()
       return await work()

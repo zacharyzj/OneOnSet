@@ -1,4 +1,6 @@
 import { loadAgentDefaults } from './agentSettings.ts'
+import { castVoices } from './dubbingVoice.ts'
+import { batchVoiceSlot, postSlot, type LocalSlot } from './soundScheduling.ts'
 import { inspectTimeline } from './automationTimeline.ts'
 import { h3Model, mediaAgent, shotVideoAgent, wan14Model, wanSoundModel } from './media.ts'
 import { emptyEpisode, episodeTargetSeconds, makeProject, presets } from './project.ts'
@@ -36,6 +38,7 @@ type Host = {
   exportFile: (blob: Blob, job: WorkflowJob, filename: string) => Promise<string>
   run: (p: Project, ctx: WorkflowContext) => Promise<Project>
   withGpu?: (id: string, signal: AbortSignal, work: () => Promise<Project>) => Promise<Project>
+  withCpu?: (id: string, signal: AbortSignal, work: () => Promise<Project>) => Promise<Project>
   external: (p: Project, r: WorkflowRequest) => boolean
   changed: () => void
 }
@@ -44,21 +47,25 @@ const closed = '请先在 OneOnSet 的「Agent 任务」中开启本机 MCP。'
 const blocked = '工程未共享或已删除。'
 const stale = '工程已更改。请重新读取分镜和计划，使用新的 requestId。'
 const pause = new Error('暂停')
-// Agent and manual jobs share a GPU queue only for local inference. Remote
-// artwork and offline previews can run alongside a different project's render.
-function needsLocalGpu(p: Project, r: WorkflowRequest) {
+// Match manual work, including effects retained when a clip is processed again.
+function localSlot(p: Project, r: WorkflowRequest): LocalSlot | undefined {
   switch (r.action) {
     case 'generate_assets':
     case 'generate_frames':
-      return mediaAgent(p, 'image').provider === 'comfyui'
+      return mediaAgent(p, 'image').provider === 'comfyui' ? 'gpu' : undefined
     case 'generate_video':
     case 'repair_shot':
       return selected(p, r).some((s) => s.pendingRun || shotVideoAgent(p, s).provider === 'comfyui')
+        ? 'gpu'
+        : undefined
     case 'generate_voice':
+      return r.autoCast ? 'gpu' : batchVoiceSlot(castVoices(p), selected(p, r))
     case 'postprocess':
-      return true
-    default:
-      return false
+      return r.effects?.length &&
+        r.effects.every((effect) => effect === 'deflicker') &&
+        selected(p, r).every((s) => !s.processed || postSlot({ ...s.processed, deflicker: true }) === 'cpu')
+        ? 'cpu'
+        : 'gpu'
   }
 }
 const stable = (o: object) => JSON.stringify(o, Object.keys(o).sort())
@@ -84,7 +91,7 @@ export class WorkflowQueue {
   private executing?: WorkflowJob
   private startedAt = 0
   private controller?: AbortController
-  private waitingForGpu = false
+  private waitingForLocal = false
   private savingProject?: string
   private admitting = new Set<WorkflowJob>()
   private serial = Promise.resolve()
@@ -313,7 +320,7 @@ export class WorkflowQueue {
       if (name === 'pause_job') {
         if (j === this.executing && inFlight(j)) {
           j.state = 'pausing'
-          if (this.waitingForGpu) this.controller?.abort()
+          if (this.waitingForLocal) this.controller?.abort()
         } else if (j.state === 'queued') {
           j.state = 'paused'
           await this.persist(j)
@@ -410,8 +417,7 @@ export class WorkflowQueue {
       if (!shot) throw Error('需要指定镜头序号。')
       if (this.host.busy(id) || this.locked(id)) throw Error('工程正在编辑或执行任务，请稍后重试。')
       const target = selected(p, { episode, shot })[0]
-      if (!target.pendingRun)
-        return { cleared: false, state: 'none', message: '该镜没有待找回的本机任务。' }
+      if (!target.pendingRun) return { cleared: false, state: 'none', message: '该镜没有待找回的本机任务。' }
       const runId = target.pendingRun.id
       if (!this.host.cancelPending) throw Error('无法确认取消结果，已保留原任务记录。')
       const result = await this.host.cancelPending(runId)
@@ -486,9 +492,7 @@ export class WorkflowQueue {
       const next: Project = {
         ...p,
         episodes: p.episodes.map((ep, i) =>
-          i !== episode - 1
-            ? ep
-            : { ...ep, shots: ep.shots.map((s) => (s.id === target.id ? updated : s)) },
+          i !== episode - 1 ? ep : { ...ep, shots: ep.shots.map((s) => (s.id === target.id ? updated : s)) },
         ),
       }
       const saved = await this.persistProject(p, next)
@@ -497,7 +501,9 @@ export class WorkflowQueue {
     if (name === 'plan_episode') {
       const steps = autoActions(p, { episode, shot })
       const shots = selected(p, { episode, shot })
-      const targetSeconds = p.audioPlan ? Math.round(p.audioPlan.duration) : episodeTargetSeconds(p.episodeMinutes)
+      const targetSeconds = p.audioPlan
+        ? Math.round(p.audioPlan.duration)
+        : episodeTargetSeconds(p.episodeMinutes)
       return {
         projectId: id,
         episode,
@@ -570,12 +576,14 @@ export class WorkflowQueue {
     })
   }
   private async runStage(p: Project, ctx: WorkflowContext, boundary: () => void) {
-    if (!this.host.withGpu || !needsLocalGpu(p, ctx.request)) return this.host.run(p, ctx)
-    this.waitingForGpu = true
+    const slot = localSlot(p, ctx.request)
+    const reserve = slot === 'gpu' ? this.host.withGpu : slot === 'cpu' ? this.host.withCpu : undefined
+    if (!reserve) return this.host.run(p, ctx)
+    this.waitingForLocal = true
     try {
       ctx.progress(actionLabels[ctx.request.action] + ' · 等待本机资源')
-      return await this.host.withGpu(p.id, ctx.signal, () => {
-        this.waitingForGpu = false
+      return await reserve.call(this.host, p.id, ctx.signal, () => {
+        this.waitingForLocal = false
         ctx.signal.throwIfAborted()
         boundary()
         this.check(p, ctx.request)
@@ -584,7 +592,7 @@ export class WorkflowQueue {
         return this.host.run(p, ctx)
       })
     } finally {
-      this.waitingForGpu = false
+      this.waitingForLocal = false
     }
   }
   private async execute(j: WorkflowJob) {

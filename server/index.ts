@@ -14,8 +14,17 @@ import { customImageStatus, testImageConnection, updateImageConfig } from './cus
 import { customVideoStatus, updateVideoConfig, videoTask } from './custom-video.ts'
 import { h3Model, wan14Model, wanSoundModel } from '../src/media.ts'
 import { clearComfyCache, installed, launchComfy, managedComfy, restartComfy } from './comfy-service.ts'
-import { renderLocal, renderCPU, renderWhenIdle, soundRequest, soundStatus, releaseLocalWorkers, shutdownLocalWorkers, localWorkerStatus } from './local-render.ts'
-import { accelerationStatus } from './sdcpp.ts'
+import {
+  renderLocal,
+  renderCPU,
+  renderWhenIdle,
+  soundRequest,
+  soundStatus,
+  releaseLocalWorkers,
+  shutdownLocalWorkers,
+  localWorkerStatus,
+} from './local-render.ts'
+import { accelerationStatus, sdImageKey } from './sdcpp.ts'
 import { defaultComfyProfile, readComfyPreferences } from '../src/comfyPerformance.ts'
 import { frameInspectorReady, matchFaces } from './face-match.ts'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -80,7 +89,7 @@ const dev =
     : null
 
 // Secrets stay in the local Node process. No unsafe redirects, remote hosts or shell parameters.
-let config: Config = {localEngine:'auto'}
+let config: Config = { localEngine: 'auto' }
 let catalog = transportCatalog(usesGeminiCLI(config))
 const fields = [
   'geminiKey',
@@ -118,7 +127,9 @@ async function waitForComfy(
     const status = await comfyStatus(signal, instances)
     if (child.exitCode !== null || child.killed || !child.pid)
       throw Error(
-        '启动失败，请检查 ' + port + ' 端口和 ' +
+        '启动失败，请检查 ' +
+          port +
+          ' 端口和 ' +
           (port === h3Port ? '.local/comfy-instance-8191/comfy.log。' : '.local/comfy.log。'),
       )
     if (instances.has(port) && ready(status)) return status
@@ -149,12 +160,13 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
   if (path === '/api/video-task') return videoTask(config, data, signal)
   if (path === '/api/local-video-status') return localVideoStatus(data, signal)
   if (path === '/api/sound-status') return soundStatus()
-  if (path === '/api/sound') return soundRequest(data, signal,config)
-  if (path === '/api/free-workers')return releaseLocalWorkers()
-  if (path === '/api/face-match') return renderCPU(signal,()=>matchFaces(data, signal))
+  if (path === '/api/sound') return soundRequest(data, signal, config)
+  if (path === '/api/free-workers') return releaseLocalWorkers()
+  if (path === '/api/face-match') return renderCPU(signal, () => matchFaces(data, signal))
   if (path === '/api/free-comfy') return renderWhenIdle(signal, () => clearComfyCache(signal))
   if (path === '/api/start-comfy') {
-    const withEngines = async (status:Awaited<ReturnType<typeof comfyStatus>>)=>(await accelerationStatus(status,config)).comfy
+    const withEngines = async (status: Awaited<ReturnType<typeof comfyStatus>>) =>
+      (await accelerationStatus(status, config)).comfy
     const profile = config.comfyProfile ?? defaultComfyProfile
     if (data.restart === true) {
       return renderWhenIdle(signal, async () => {
@@ -162,7 +174,9 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
         if (!active || data.model !== undefined || data.h3 !== undefined)
           throw Error('只能切换工作室启动的本机服务。')
         const child = await restartComfy(profile, signal)
-        return waitForComfy(child, active.port, signal, status => status.managed?.profile === profile).then(withEngines)
+        return waitForComfy(child, active.port, signal, (status) => status.managed?.profile === profile).then(
+          withEngines,
+        )
       })
     }
     const h3 = data.h3 === true || data.model === h3Model.id
@@ -181,7 +195,7 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
     signal.throwIfAborted()
     const port = h3 ? h3Port : secondary ? 8000 : 8188
     const child = h3 ? launchH3() : launchComfy(true, port, sound, profile)
-    return waitForComfy(child, port, signal, status => {
+    return waitForComfy(child, port, signal, (status) => {
       if (h3) return !!status.videos?.[h3Model.id]?.ready
       if (!secondary) return !!status.port
       if (sound) return !!status.videos?.[wanSoundModel.id]?.soundOptimized
@@ -223,9 +237,9 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
       preferGeminiCli,
       comfyProfile = defaultComfyProfile,
       wanAttention = 'auto',
-      localEngine='auto',
-      postBackend='auto',
-      reuseWorkers=true,
+      localEngine = 'auto',
+      postBackend = 'auto',
+      reuseWorkers = true,
       textTimeoutMinutes = defaultTextTimeout,
       ...models
     } = config
@@ -237,7 +251,7 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
       codexImageCommand(data.refresh === true).catch(() => undefined),
       comfyStatus(signal),
     ])
-    const acceleration=await accelerationStatus(comfyui,snapshot)
+    const acceleration = await accelerationStatus(comfyui, snapshot)
     if (snapshot === config) catalog = choices
     return {
       providers,
@@ -259,8 +273,8 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
       localEngine,
       postBackend,
       reuseWorkers,
-      workers:localWorkerStatus(),
-      acceleration:acceleration.state,
+      workers: localWorkerStatus(),
+      acceleration: acceleration.state,
       textTimeoutMinutes,
       keys: { gemini: !!geminiKey, deepseek: !!deepseekKey },
     }
@@ -303,7 +317,9 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
     throw Error('画面比例不正确。')
   if (path === '/api/image') {
     const make = () => generateImage(prompt, refs, ratio, config, signal, data)
-    return provider === 'comfyui' ? renderLocal(signal, make) : make()
+    return provider === 'comfyui'
+      ? renderLocal(signal, make, sdImageKey(data.model || 'z-image-turbo', config))
+      : make()
   }
   if (
     path === '/api/video' &&
@@ -493,7 +509,7 @@ function shutdown() {
   server.close()
   server.closeAllConnections()
   setTimeout(() => process.exit(0), 1500).unref()
-  void Promise.allSettled([openList.shutdown(),shutdownLocalWorkers()]).finally(() => process.exit(0))
+  void Promise.allSettled([openList.shutdown(), shutdownLocalWorkers()]).finally(() => process.exit(0))
 }
 if (desktop || (packaged && process.argv.includes('--supervised'))) {
   // Closing the parent process also closes its private pipe, even after a crash.

@@ -11,6 +11,7 @@ TOOLS = {
     "qwen": "qwen-tts", "clone": "qwen-tts", "design": "qwen-tts",
     "instructed": "qwen-tts", "align": "qwen-tts", "kokoro": "kokoro",
     "muse": "musetalk", "latent": "musetalk", "music": "ace-music",
+    "trt": "postprocess", "klein": "sdcpp_images", "zimage": "sdcpp_images",
 }
 
 
@@ -19,7 +20,9 @@ def load(key):
     spec = spec_from_file_location("_local_" + key, script)
     tool = module_from_spec(spec)
     spec.loader.exec_module(tool)
-    home = (tool.ALIGN_VENV if key == "align" else
+    home = (tool.LOCAL / "ComfyUI_windows_portable/python_embeded" if key in ("klein", "zimage") else
+            tool.COMFY.parent / "python_embeded" if key == "trt" else
+            tool.ALIGN_VENV if key == "align" else
             tool.PY.parents[1] if key == "music" else tool.VENV)
     if not sys.flags.isolated or Path(sys.prefix).resolve() != home.resolve():
         raise RuntimeError("需要本机独立运行环境。")
@@ -36,6 +39,19 @@ def load(key):
 
 
 def execute(tool, key, raw):
+    if key in ("klein", "zimage"):
+        tool.generate(key, raw)
+        return {}
+    if key == "trt":
+        args = tool.read_request(raw)
+        if len(args) != 5 or args[-1] != "tensorrt" or "restoreFaces" in args[2]:
+            raise tool.JobError("请检查本机后期引擎。")
+        # The process keeps CUDA and the TensorRT runtime warm. Only the
+        # current shot owns video data, bindings and dynamic workspaces.
+        result = tool.enhance(*args)
+        import torch
+        torch.cuda.empty_cache()
+        return result
     if key == "music":
         tool.run(raw)
         return {}
@@ -109,7 +125,8 @@ def serve(key):
                 detail = str(exc)[:300]
             else:
                 detail = "本机组件处理失败，请检查模型安装和输入素材。"
-            answer(previous, ok=False, detail=detail)
+            retry = key == "trt" and tool and isinstance(exc, tool.EngineError)
+            answer(previous, ok=False, detail=detail, retryNative=bool(retry))
             return 1
 
 

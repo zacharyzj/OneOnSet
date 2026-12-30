@@ -322,7 +322,11 @@ export async function generateImage(
   if (provider === 'comfyui') {
     if (model !== 'z-image-turbo' && model !== 'flux-2-klein-4b') throw Error('本机图片模型不支持。')
     if (attachments.some((a) => a.type !== 'image')) throw Error('本机生图只接收图片参考。')
-    const preferences = {localEngine:config.localEngine,comfyProfile:config.comfyProfile}
+    const preferences = {
+      localEngine: config.localEngine,
+      comfyProfile: config.comfyProfile,
+      reuseWorkers: config.reuseWorkers,
+    }
     return comfyImage({ model, prompt, ratio, refs: attachments, preferences }, signal)
   }
   return withDeadline(signal, imageTimeout, labels[provider] + ' 图片生成', async (deadline) => {
@@ -376,7 +380,7 @@ export async function generateVideo(
         seconds,
         resolution,
         localRun: request.localRun,
-        preferences: {localEngine:config.localEngine,comfyProfile:config.comfyProfile},
+        preferences: { localEngine: config.localEngine, comfyProfile: config.comfyProfile },
         wanAttention: config.wanAttention,
         h3Speech: typeof request.h3Speech === 'string' ? request.h3Speech : undefined,
         s2v: model === wanSoundModel.id ? checkedSoundInput(request.s2v, seconds) : undefined,

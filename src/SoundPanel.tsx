@@ -4,6 +4,7 @@ import { api, message } from './api.ts'
 import { background, type TaskHandle } from './background.ts'
 import type { Episode, Shot, Project } from './types.ts'
 import { castVoices, initialVoice, speechRequest, voiceVersion } from './dubbingVoice.ts'
+import { batchVoiceSlot, postSlot, voiceSlot, type LocalSlot } from './soundScheduling.ts'
 import { readDataURL } from './importFiles.ts'
 import { useMediaUrl, Modal, RenderTime } from './ui.tsx'
 import { LipCalibration, LipPreview, MouthPicker } from './MouthPicker.tsx'
@@ -238,6 +239,20 @@ export function SoundPanel({
   function changeVoice(dubbing?: Shot['dubbing']) {
     save({ dubbing, ...removeLipSync(shot) })
   }
+  function resource(kind: JobKind, batch: boolean): LocalSlot | 'text' | false {
+    if (kind === 'ambience') return false
+    if (kind === 'timing' || kind === 'acting') return 'cpu'
+    if (kind === 'postprocess') return postSlot(effects)
+    if (kind === 'sync' && multi) return 'cpu'
+    if (kind !== 'speech') return 'gpu'
+    if (batch)
+      return batchVoiceSlot(
+        cast,
+        targetsForVoices(episode).map((i) => episode.shots[i]),
+      )
+    if (multi && dialogue.unlabelled) return 'text'
+    return voiceSlot(cast, multi ? dialogue.voiced.map((line) => line.voice) : [voice])
+  }
   async function make(kind: JobKind, batch = false) {
     if (busy) return
     fail('')
@@ -257,7 +272,7 @@ export function SoundPanel({
           shotId: shot.id,
           model: kind === 'timing' || kind === 'ambience' || kind === 'acting' ? undefined : service(kind),
           batch,
-          gpu: kind !== 'ambience',
+          gpu: resource(kind, batch),
           reveal,
         },
         async (task) => {
@@ -292,6 +307,8 @@ export function SoundPanel({
           : savedShot
       if (shot !== savedShot) save(shot)
       async function check(next: Shot) {
+        // Calibration and alignment can release the GPU before the shot is saved.
+        if (c.record.slot !== 'cpu') await c.step({}, 'cpu')
         const timing = await calibrateShot(project, episode, index, next, c.signal, {
           manual: !multi && manual ? mouth : undefined,
           progress: showProgress,
@@ -309,6 +326,7 @@ export function SoundPanel({
       async function voiceTake(dub: NonNullable<Shot['dubbing']>, direction = '') {
         if (kind === 'acting' && (oldRecording || imported))
           throw Error(oldRecording || '手工录音不自动修改。')
+        if (c.record.slot !== 'cpu') await c.step({}, 'cpu')
         const take = await actDialogue(shot, dub, delivery, direction, kind === 'speech')
         const align = wantAlignment && !!status?.align?.ready
         if (align) showProgress('正在对齐台词与发声时间…')
@@ -382,6 +400,13 @@ export function SoundPanel({
         if (multi && dialogue.unlabelled) {
           showProgress('导演正在识别台词归属…')
           lines = dialogue.labelTurns(await attributeLines(project, shot, lines, c.signal))
+          await c.step(
+            {},
+            voiceSlot(
+              cast,
+              lines.map((l) => l.voice),
+            ),
+          )
           source = labelledDialogue(lines)
         }
         const next = await performShot(project, shot, {
@@ -412,6 +437,13 @@ export function SoundPanel({
         if (dialogue.unlabelled) {
           showProgress('导演正在识别台词归属…')
           lines = dialogue.labelTurns(await attributeLines(project, shot, lines, c.signal))
+          await c.step(
+            {},
+            voiceSlot(
+              cast,
+              lines.map((l) => l.voice),
+            ),
+          )
           script = lines
             .map((l) => (l.name || '旁白') + (l.offscreen ? '（画外音）' : '') + '：' + l.text)
             .join('\n')
@@ -465,6 +497,7 @@ export function SoundPanel({
               return
             }
           }
+          if (c.record.slot !== 'gpu') await c.step({}, 'gpu')
           if (needsPost) {
             showProgress('第 1 步 · ' + (effects.restoreFaces ? 'KEEP 人脸修复、' : '') + '2× 补帧与超分')
             base = await processVideo(
@@ -495,6 +528,7 @@ export function SoundPanel({
             note(service('sync') + ' 已完成，复核结果见对白口型。')
             return
           }
+          c.releaseSlot()
           showProgress('导演复核口型与音轨…')
           try {
             save(await reviewSync(project, episode, index, completed, c.signal))

@@ -1,4 +1,4 @@
-"""One-shot local enhancement using native nodes from the pinned ComfyUI portable runtime."""
+"""Local enhancement with native ComfyUI nodes or locally built TensorRT plans."""
 import argparse
 import hashlib
 import importlib.util
@@ -115,7 +115,7 @@ def status():
         acceleration = plans()
     except Exception:
         acceleration = []
-    return dict(state, ready=bool(ready), detail=detail, tensorrt=acceleration)
+    return dict(state, ready=bool(ready), detail=detail, tensorrt=acceleration, resident=1)
 
 
 def job_path(value, extensions):
@@ -130,9 +130,12 @@ def job_path(value, extensions):
     return path
 
 
-def read_request():
+def read_request(raw=None):
     try:
-        req = json.loads(sys.stdin.buffer.read(8192).decode("utf-8-sig"))
+        raw = sys.stdin.buffer.read(8192) if raw is None else raw
+        if len(raw) > 8192:
+            raise JobError("后处理参数过大。")
+        req = json.loads(raw.decode("utf-8-sig"))
     except ValueError:
         raise JobError("无法读取后处理参数。")
     if not isinstance(req, dict) or any(type(req.get(k, False)) is not bool for k in EFFECTS):

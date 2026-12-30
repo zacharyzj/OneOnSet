@@ -44,7 +44,7 @@ export async function processVideo(
     fps,
     seconds,
     ...(params.restoreFaces && faceReport ? { faceReport } : {}),
-    ...((backend==='native'||backend==='tensorrt'||backend==='fallback')&&{backend}),
+    ...((backend === 'native' || backend === 'tensorrt' || backend === 'fallback') && { backend }),
   }
 }
 

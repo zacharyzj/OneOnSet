@@ -603,45 +603,56 @@ test('本机音频接口拒绝未知脚本、任意音色和超长配乐', async
     await assert.rejects(soundRequest(data, signal))
 })
 
-test('TensorRT 仅在整条链路都有引擎时使用，失败后同一任务以原生路径重试一次',async t=>{
-  const status={ready:true,interpolate:true,upscale:true,deflicker:true,tensorrt:['interpolate']}
-  const runs:Record<string,string>[]=[]
-  let fail=false
-  worker(t,'postprocess.py',status,data=>{
+test('TensorRT 仅在整条链路都有引擎时使用，失败后同一任务以原生路径重试一次', async (t) => {
+  const status = { ready: true, interpolate: true, upscale: true, deflicker: true, tensorrt: ['interpolate'] }
+  const runs: Record<string, string>[] = []
+  let fail = false
+  worker(t, 'postprocess.py', status, (data) => {
     runs.push(data)
-    if(data.backend&&fail)return {ok:false,retryNative:true}
-    fs.writeFileSync(data.output,movie)
-    return {ok:true,...profile,backend:data.backend}
+    if (data.backend && fail) return { ok: false, retryNative: true }
+    fs.writeFileSync(data.output, movie)
+    return { ok: true, ...profile, backend: data.backend }
   })
-  const signal=new AbortController().signal
-  const job={kind:'postprocess',interpolate:true,upscale:true,video:clip,backend:'C:/fake.plan'}
-  const req=async (postBackend:'tensorrt'|'auto'|'native')=>await soundRequest(job,signal,{postBackend}) as {backend?:string}
-  assert.equal((await req('tensorrt')).backend,'fallback')
-  assert.equal(runs[0].backend,undefined)
+  const signal = new AbortController().signal
+  const job = { kind: 'postprocess', interpolate: true, upscale: true, video: clip, backend: 'C:/fake.plan' }
+  const req = async (postBackend: 'tensorrt' | 'auto' | 'native') =>
+    (await soundRequest(job, signal, { postBackend })) as { backend?: string }
+  assert.equal((await req('tensorrt')).backend, 'fallback')
+  assert.equal(runs[0].backend, undefined)
   status.tensorrt.push('upscale')
-  assert.equal((await req('native')).backend,'native')
-  assert.equal(runs[1].backend,undefined)
-  assert.equal((await req('auto')).backend,'tensorrt')
-  assert.equal(runs[2].backend,'tensorrt')
-  fail=true
-  assert.equal((await req('tensorrt')).backend,'fallback')
-  assert.deepEqual(runs.slice(3).map(r=>r.backend),['tensorrt',undefined])
-  assert.equal(runs[3].input,runs[4].input)
-  assert.ok(runs.every(r=>!fs.existsSync(dirname(r.input))))
+  assert.equal((await req('native')).backend, 'native')
+  assert.equal(runs[1].backend, undefined)
+  assert.equal((await req('auto')).backend, 'tensorrt')
+  assert.equal(runs[2].backend, 'tensorrt')
+  fail = true
+  assert.equal((await req('tensorrt')).backend, 'fallback')
+  assert.deepEqual(
+    runs.slice(3).map((r) => r.backend),
+    ['tensorrt', undefined],
+  )
+  assert.equal(runs[3].input, runs[4].input)
+  assert.ok(runs.every((r) => !fs.existsSync(dirname(r.input))))
 })
 
-test('仅减闪时使用独立 CPU 队列，不会等待当前 GPU 生成任务',async t=>{
-  const {jobs}=videoWorker(t)
-  const signal=new AbortController().signal
-  let release!:()=>void
-  const gate=new Promise<void>(r=>{release=r})
-  const running=renderLocal(signal,()=>gate)
-  const timeout=AbortSignal.timeout(5000)
-  const done=soundRequest({kind:'postprocess',video:clip,deflicker:true},timeout)
-  try{
-    await Promise.race([done,new Promise((_,reject)=>timeout.addEventListener('abort',()=>reject(timeout.reason),{once:true}))])
-    assert.equal(jobs.length,1)
-  }finally{
+test('仅减闪时使用独立 CPU 队列，不会等待当前 GPU 生成任务', async (t) => {
+  const { jobs } = videoWorker(t)
+  const signal = new AbortController().signal
+  let release!: () => void
+  const gate = new Promise<void>((r) => {
+    release = r
+  })
+  const running = renderLocal(signal, () => gate)
+  const timeout = AbortSignal.timeout(5000)
+  const done = soundRequest({ kind: 'postprocess', video: clip, deflicker: true }, timeout)
+  try {
+    await Promise.race([
+      done,
+      new Promise((_, reject) =>
+        timeout.addEventListener('abort', () => reject(timeout.reason), { once: true }),
+      ),
+    ])
+    assert.equal(jobs.length, 1)
+  } finally {
     release()
     await running
   }

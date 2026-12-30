@@ -120,6 +120,7 @@ export function useAutomation(editor: Editor) {
       },
       cancelPending: (runId) => receipt(runId, 'cancel'),
       withGpu: (id, signal, work) => background.withGpu(id, signal, work),
+      withCpu: (id, signal, work) => background.withLocal('cpu', id, signal, work),
       changed: () => refresh((n) => n + 1),
       external: stepUsesExternal,
       run: (p, ctx) =>

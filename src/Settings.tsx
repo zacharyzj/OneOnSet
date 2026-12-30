@@ -78,7 +78,7 @@ export function Settings({ connections, refresh, close, section }: Props) {
   const [note, setNote] = useState('')
   const comfy = connections?.media?.comfyui
   const [performance, setPerformance] = useState<ComfyPreferences>({})
-  const [acceleration,setAcceleration] = useState<ComfyPreferences>({})
+  const [acceleration, setAcceleration] = useState<ComfyPreferences>({})
   const profile = performance.comfyProfile ?? connections?.comfyProfile ?? defaultComfyProfile
   const attention = performance.wanAttention ?? connections?.wanAttention ?? 'auto'
   const active = comfy?.managed
@@ -384,7 +384,14 @@ export function Settings({ connections, refresh, close, section }: Props) {
             <small>仅对单次文本请求生效。逐集审阅时，每集独立计时。</small>
           </section>
           <OpenListSettings />
-          {connections?.workers&&<LocalAcceleration connections={connections} changes={acceleration} update={setAcceleration} refresh={refresh}/>}
+          {connections?.workers && (
+            <LocalAcceleration
+              connections={connections}
+              changes={acceleration}
+              update={setAcceleration}
+              refresh={refresh}
+            />
+          )}
           <section className="local-media-service" aria-label="本机 ComfyUI">
             <div className="row spread wrap">
               <strong>ComfyUI 本机</strong>
@@ -506,9 +513,9 @@ export function Settings({ connections, refresh, close, section }: Props) {
                   </div>
                   <small>
                     {!connections ? '检测中…' : '本机' + kind + (status?.ready ? '已就绪' : '待接入')}
-                    {status?.port ? ' · 127.0.0.1:' + status.port : ''}
+                    {status?.port && status.engine !== 'sdcpp' ? ' · 127.0.0.1:' + status.port : ''}
                   </small>
-                  {id === wan14Model.id && comfy?.canStart14 ? (
+                  {id === wan14Model.id && comfy?.canStart14 && status?.engine !== 'sdcpp' ? (
                     <small>已安装，可在本机 8000 端口启动，不影响原有服务。</small>
                   ) : (
                     status?.detail && <small>{status.detail}</small>
@@ -561,7 +568,12 @@ export function Settings({ connections, refresh, close, section }: Props) {
                   {id === wan14Model.id && connections && (
                     <small>
                       {comfy?.lightx2v?.ready ? (
-                        'LightX2V 4 步加速已就绪 · 端口 ' + comfy.lightx2v.port
+                        'LightX2V 4 步加速已就绪' +
+                        (comfy.lightx2v.engine === 'sdcpp'
+                          ? ' · C++'
+                          : comfy.lightx2v.port
+                            ? ' · 端口 ' + comfy.lightx2v.port
+                            : '')
                       ) : comfy?.canStart14 || comfy?.canStart ? (
                         '启动本机 14B 服务后将检测 LightX2V 4 步加速。'
                       ) : (

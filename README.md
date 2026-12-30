@@ -266,6 +266,12 @@ node scripts/wan-trial.mjs .local/trial/shot.json --check
 
 左上角带三角「适配简单场景」的内置风格是试拍建议。都市写实适合窗边对话，日系动画适合单人侧脸和细微表情，悬疑电影适合室内反应特写。「卡通雪地」提供大橘猫背着兔子背包滑雪的示例，建议 16:9、侧面跟拍一次转弯，保留雪板与雪面的接触。悬停角标可以查看拍法。标记不会自动勾选开关，其他风格同样可以简化。
 
+### 批量制作与本机加速（源码版）
+
+在「模型接入设置 → 本机批量与推理引擎」开启进程复用。连续处理同一模型的配音、口型、配乐和 C++ 生图可省去重复加载。纯 CPU 任务和 GPU 任务分别排队。空闲时可以点「释放常驻组件」，也可以等工作室自动回收。
+
+可选的 `npm run local:tensorrt` 为这台电脑构建补帧和超分引擎，`npm run local:sdcpp` 安装 stable-diffusion.cpp。图片和视频的自动选择优先使用已就绪的 ComfyUI 工作流。重新制作连续镜头前建议固定引擎，同一种子跨引擎可能改变人物动作和构图。安装条件、模型支持范围及恢复原配置的方法见[本机加速和画面一致性](docs/acceleration.md)。
+
 ### 本机 ComfyUI 图片和专用首帧
 
 在 Windows 开发环境中运行 `npm run comfy:images`。首次安装会同时准备 ComfyUI 便携版，已有便携版会复用。图片模型约 16.6 GB，共用一份 Qwen 3 4B 文字编码器。若只需要一款，可单独执行 `node scripts/setup-comfy.mjs z-image-turbo` 或 `node scripts/setup-comfy.mjs flux-2-klein-4b`。到「模型接入」启动 ComfyUI 或刷新状态，每个模型会分别提示就绪状态和缺失文件。

@@ -368,6 +368,60 @@ test('S2V stores only fingerprints for voice controls and records the applied Lo
   assert.equal(ctx.prompts.length, 1)
 })
 
+test('C++ 回执支持查取、去重、停止和失败回退，未提交 ComfyUI 时不访问远端队列', async () => {
+  const localRun = fresh()
+  const input = { ...base, localRun }
+  const transport = {
+    async inspect(): Promise<never> {
+      throw Error('unexpected inspect')
+    },
+    async cancel(): Promise<never> {
+      throw Error('unexpected cancel')
+    },
+  }
+  const env = { engine: 'sdcpp' as const, sampler: 'euler', steps: 30, engineVersion: 'local' }
+  const request = { id: localRun.id, action: 'fetch' }
+  let starts = 0
+  const generate = () =>
+    runLocalVideo(input, signal, transport, async (_, seed, observer) => {
+      starts++
+      observer.local!({ seed, fps: 24 }, env)
+      const pending = await queryLocalVideo(request, signal, transport)
+      assert.equal(pending.state, 'pending')
+      assert.equal(pending.port, undefined)
+      return mp4
+    })
+  assert.deepEqual(await Promise.all([generate(), generate()]), [output, output])
+  assert.equal(await generate(), output)
+  assert.equal(starts, 1)
+  const done = await queryLocalVideo(request, signal, transport)
+  assert.equal(done.video, output)
+  assert.deepEqual(done.recipe?.environment, env)
+  assert.ok(done.recipe?.workflowHash)
+  assert.equal(JSON.stringify(receipt(request.id)).includes(frame.data), false)
+  const cancel = fresh()
+  await assert.rejects(
+    runLocalVideo({ ...base, localRun: cancel }, signal, transport, async (controller, _, observer) => {
+      observer.local!({}, env)
+      const state = await queryLocalVideo({ id: cancel.id, action: 'cancel' }, signal, transport)
+      assert.equal(state.state, 'cancelled')
+      controller.throwIfAborted()
+      return mp4
+    }),
+    { name: 'AbortError' },
+  )
+  assert.equal(receipt(cancel.id).state, 'cancelled')
+  const retried = fresh()
+  await runLocalVideo({ ...base, localRun: retried }, signal, transport, async (_, __, observer) => {
+    observer.local!({}, env)
+    observer.before(8188, randomUUID(), { node: 'original' }, { comfy: 'verified' })
+    observer.accepted(randomUUID())
+    return mp4
+  })
+  assert.deepEqual(receipt(retried.id).recipe.environment, { comfy: 'verified' })
+  assert.deepEqual(receipt(retried.id).recipe.workflow, { node: 'original' })
+})
+
 test('invalid IDs, seeds, cross-provider runs and unknown status actions fail before any network work', async (t) => {
   const ctx = mock(t)
   for (const localRun of [

@@ -19,16 +19,22 @@ export const wanAttentionOptions = {
 export type WanAttention = keyof typeof wanAttentionOptions
 export type WanBackend = Exclude<WanAttention, 'auto'>
 export type WanCapabilities = { int8: boolean; sol: boolean }
-export const localEngines = {auto:'自动选择', comfy:'ComfyUI', sdcpp:'stable-diffusion.cpp'} as const
-export const postBackends = {auto:'自动选择', native:'PyTorch', tensorrt:'TensorRT'} as const
+export const localEngines = { auto: '自动选择', comfy: 'ComfyUI', sdcpp: 'stable-diffusion.cpp' } as const
+export const postBackends = { auto: '自动选择', native: 'PyTorch', tensorrt: 'TensorRT' } as const
 export type LocalEngine = keyof typeof localEngines
 export type PostBackend = keyof typeof postBackends
-export type ComfyPreferences = { comfyProfile?: ComfyProfile; wanAttention?: WanAttention; reuseWorkers?:boolean; localEngine?:LocalEngine;postBackend?:PostBackend }
-export function isLocalEngine(value:unknown):value is LocalEngine {
-  return typeof value === 'string' && Object.hasOwn(localEngines,value)
+export type ComfyPreferences = {
+  comfyProfile?: ComfyProfile
+  wanAttention?: WanAttention
+  reuseWorkers?: boolean
+  localEngine?: LocalEngine
+  postBackend?: PostBackend
 }
-export function isPostBackend(value:unknown):value is PostBackend {
-  return typeof value==='string' && Object.hasOwn(postBackends,value)
+export function isLocalEngine(value: unknown): value is LocalEngine {
+  return typeof value === 'string' && Object.hasOwn(localEngines, value)
+}
+export function isPostBackend(value: unknown): value is PostBackend {
+  return typeof value === 'string' && Object.hasOwn(postBackends, value)
 }
 export function isComfyProfile(value: unknown): value is ComfyProfile {
   return typeof value === 'string' && Object.hasOwn(comfyProfiles, value)
@@ -70,11 +76,17 @@ export function readComfyPreferences(data: Record<string, unknown>): ComfyPrefer
   const { comfyProfile, wanAttention, reuseWorkers, localEngine, postBackend } = data
   if (comfyProfile !== undefined && !isComfyProfile(comfyProfile)) throw Error('请选择有效的本机推理模式。')
   if (wanAttention !== undefined && !isWanAttention(wanAttention)) throw Error('请选择有效的 Wan 注意力。')
-  if(reuseWorkers!==undefined&&typeof reuseWorkers!=='boolean')throw Error('请确认是否复用本机音视频组件。')
-  if(localEngine!==undefined&&!isLocalEngine(localEngine))throw Error('请选择有效的本机生成引擎。')
-  if(postBackend!==undefined&&!isPostBackend(postBackend))throw Error('请选择有效的后期推理引擎。')
-  return { ...(comfyProfile && { comfyProfile }), ...(wanAttention && { wanAttention }),
-   ...(reuseWorkers!==undefined&&{reuseWorkers}), ...(localEngine&&{localEngine}), ...(postBackend&&{postBackend}) }
+  if (reuseWorkers !== undefined && typeof reuseWorkers !== 'boolean')
+    throw Error('请确认是否复用本机音视频组件。')
+  if (localEngine !== undefined && !isLocalEngine(localEngine)) throw Error('请选择有效的本机生成引擎。')
+  if (postBackend !== undefined && !isPostBackend(postBackend)) throw Error('请选择有效的后期推理引擎。')
+  return {
+    ...(comfyProfile && { comfyProfile }),
+    ...(wanAttention && { wanAttention }),
+    ...(reuseWorkers !== undefined && { reuseWorkers }),
+    ...(localEngine && { localEngine }),
+    ...(postBackend && { postBackend }),
+  }
 }
 
 export function planWanAttention(

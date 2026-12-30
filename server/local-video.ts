@@ -9,7 +9,7 @@ import type { SoundInput } from './wan-input.ts'
 import type { ComfyPreferences, ComfyProfile, WanAttention, WanBackend } from '../src/comfyPerformance.ts'
 
 export type VideoInput = {
-  preferences?: Pick<ComfyPreferences,'localEngine'|'comfyProfile'>
+  preferences?: Pick<ComfyPreferences, 'localEngine' | 'comfyProfile' | 'reuseWorkers'>
   model?: string
   lightx2v?: boolean
   prompt: string
@@ -263,6 +263,12 @@ export async function queryLocalVideo(
     return response(run)
   }
   if (running) return response(run)
+  if (!run.remote && run.recipe.environment?.engine === 'sdcpp')
+    return response({
+      ...run,
+      state: 'unknown',
+      detail: '本机 C++ 任务尚无完成回执。请在原工作室查询，确认已中断后可取消并新建任务。',
+    })
   if (!run.remote)
     return response({ ...run, state: 'unknown', detail: '提交前中断，未找到对应的本机队列编号。' })
   const result = await transport

@@ -193,8 +193,8 @@ export function VideoBatch({
       ? state?.lightx2v
       : comfyVideoStatus(state, model)
     if (!service?.ready) continue
-    if (service.engine === 'sdcpp') {
-      const label='stable-diffusion.cpp · Flash · Euler'
+    if (service.engine === 'sdcpp' && !(model === wan14Model.id && shot.wanEndFrame)) {
+      const label = 'stable-diffusion.cpp · Flash · Euler'
       attentionGroups.set(label, (attentionGroups.get(label) ?? 0) + 1)
       continue
     }

@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import type { Connections } from '../src/api.ts'
 import type { ComfyStatus } from '../src/types.ts'
 
-async function setup(page: Page, managed?: ComfyStatus['managed'], running = true) {
+async function setup(page: Page, managed?: ComfyStatus['managed'], running = true, accelerated = false) {
   const comfyui: ComfyStatus = {
     ready: running,
     canStart: !running,
@@ -24,6 +24,20 @@ async function setup(page: Page, managed?: ComfyStatus['managed'], running = tru
   }
   const changes: Record<string, unknown>[] = []
   const launches: Record<string, unknown>[] = []
+  if (accelerated) {
+    state.workers = {
+      cpu: { model: 'Kokoro', idleSeconds: 60, busy: false },
+      cpuQueue: 0,
+      gpuQueue: 0,
+      gpu: undefined,
+    }
+    state.acceleration = {
+      sdcpp: { ready: true, detail: '已检测 Klein、Z-Image、Wan 5B、A14B。' },
+      tensorrt: '检测到本机引擎 · RIFE、Real-ESRGAN。',
+    }
+    comfyui.lightx2v = { ready: true, engine: 'sdcpp', detail: 'stable-diffusion.cpp' }
+    comfyui.videos = { 'wan2.2-i2v-a14b-q4-k-m': comfyui.lightx2v }
+  }
   let busy = false
   await page.route('**/api/**', async (route) => {
     const req = route.request()
@@ -32,6 +46,16 @@ async function setup(page: Page, managed?: ComfyStatus['managed'], running = tru
       const data = req.postDataJSON()
       changes.push(data)
       Object.assign(state, data)
+    }
+    if (path === '/api/free-workers') {
+      expect(req.postDataJSON()).toEqual({})
+      if (busy)
+        return route.fulfill({
+          status: 400,
+          json: { error: '本机正在生成或排队，请等任务完成后再释放常驻组件。' },
+        })
+      if (state.workers) state.workers.cpu = undefined
+      return route.fulfill({ json: { value: '已释放工作室常驻的本机组件。' } })
     }
     if (path === '/api/free-comfy') {
       expect(req.postDataJSON()).toEqual({})
@@ -137,6 +161,53 @@ test('冷启动应用当前选择，保存只记设置', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: '模型接入设置' })).not.toBeVisible()
   expect(launches).toHaveLength(1)
   expect(changes.at(-1)).toEqual({ comfyProfile: 'balanced' })
+})
+test('本机引擎和组件复用独立保存，空闲释放不提交表单，C++ 状态无需 ComfyUI 端口', async ({ page }) => {
+  const { changes, open, service, setBusy, launches } = await setup(page, undefined, false, true)
+  const card = page.getByLabel('本机批量与推理引擎')
+  const engine = card.getByLabel('图片与视频引擎')
+  const backend = card.getByLabel('补帧与超分引擎')
+  const reuse = card.getByRole('checkbox')
+  const release = card.getByRole('button', { name: '释放常驻组件' })
+  await expect(card).toContainText('Kokoro 待用')
+  await expect(card).toContainText('Real-ESRGAN')
+  await expect(service).toContainText('LightX2V 4 步加速已就绪 · C++')
+  await expect(service).not.toContainText('undefined')
+  await expect(engine).toHaveValue('auto')
+  await expect(backend).toHaveValue('auto')
+  await expect(reuse).toBeChecked()
+  await page.getByLabel('DeepSeek API Key').fill('draft-only-test')
+  await engine.selectOption('sdcpp')
+  await backend.selectOption('native')
+  await reuse.uncheck()
+  setBusy(true)
+  await release.click()
+  await expect(card.getByRole('alert')).toContainText('正在生成')
+  setBusy(false)
+  await release.click()
+  await expect(card.getByRole('status')).toContainText('已释放')
+  await expect(card).toContainText('没有常驻组件')
+  expect(changes).toHaveLength(0)
+  expect(launches).toHaveLength(0)
+  await expect(page.getByLabel('DeepSeek API Key')).toHaveValue('draft-only-test')
+  await page.getByLabel('DeepSeek API Key').fill('')
+  await page.getByRole('button', { name: '保存设置' }).click()
+  await expect(page.getByRole('dialog', { name: '模型接入设置' })).not.toBeVisible()
+  const options = { postBackend: 'native', localEngine: 'sdcpp', reuseWorkers: false }
+  expect(changes.at(-1)).toMatchObject(options)
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('muxu.service-models.v2') || '{}')),
+  ).toMatchObject(options)
+  await page.reload()
+  await open()
+  await expect(engine).toHaveValue('sdcpp')
+  await expect(backend).toHaveValue('native')
+  await expect(reuse).not.toBeChecked()
+  for (const width of [1280, 760, 390]) {
+    await page.setViewportSize({ width, height: 760 })
+    expect(await card.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+    await card.screenshot({ path: test.info().outputPath('acceleration-' + width + '.png') })
+  }
 })
 for (const optimized of [false, true]) {
   test((optimized ? 'S2V 专用' : '外部服务') + ' 只显示状态，不可被切换模式重启', async ({ page }) => {

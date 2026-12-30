@@ -192,7 +192,7 @@ async function download(path, size, hash, source) {
 
 assert.equal(process.platform, 'win32')
 const mode = process.argv[2] ?? 'video'
-const { imageFiles } = await import('./comfy-image-files.mjs')
+const { imageFiles, cppEncoder } = await import('./comfy-image-files.mjs')
 const soundVideoFiles = [
   encoder,
   video14Files[3],
@@ -220,6 +220,7 @@ const groups = {
   lightx2v: [...video14Files, ...lightFiles],
   ...imageFiles,
   images: Object.values(imageFiles).flat(),
+  'sdcpp-encoder': [cppEncoder],
 }
 if (!Object.hasOwn(groups, mode)) throw Error('未知的本机模型。')
 const files = [...new Map(groups[mode].map((row) => [row[0], row])).values()]
@@ -272,6 +273,7 @@ if (mode === 's2v') {
 }
 if (mode === 's2v') console.log('Wan 2.2 S2V 14B、Wav2Vec2 和 4 步适配器已校验。请刷新本机接入。')
 else if (mode === 'runtime') console.log('ComfyUI 便携版运行环境已就绪。')
+else if (mode === 'sdcpp-encoder') console.log('C++ 生图所需的 Qwen 3 4B 编码器已校验。')
 else if (mode === 'lightx2v') console.log('A14B 与 LightX2V 4 步加速组件已校验。请在模型接入中刷新状态。')
 else if (mode === '14b') console.log('Wan 2.2 I2V A14B Q4_K_M 安装完成。请在队列空闲时重启本机 ComfyUI。')
 else console.log(mode === 'video' ? 'ComfyUI 与 Wan 2.2 5B 安装完成。' : 'ComfyUI 图片模型安装完成。')

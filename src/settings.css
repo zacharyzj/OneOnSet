@@ -28,7 +28,9 @@
   height: 16px;
   flex-shrink: 0;
 }
-.local-acceleration small { overflow-wrap: anywhere; }
+.local-acceleration small {
+  overflow-wrap: anywhere;
+}
 .comfy-preferences {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));

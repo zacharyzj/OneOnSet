@@ -31,9 +31,11 @@ npm run local:postprocess -- setup --part upscale
 
 可选的多人跟踪修脸独立安装，运行 `npm run local:keep`。详见 [KEEP 安装与许可](keep.md)。
 
-登记后重启桌面版。后续在同目录补装权重，可以直接点「刷新组件」。检查结果中的 `restoreFaces`、`deflicker`、`interpolate` 和 `upscale` 分别表示四项的文件及依赖状态，任一项就绪时 `ready` 为 `true`。状态检查不加载显卡。安装后运行时仅在本机读写镜头与模型，按镜头启动独立进程。
+登记后重启桌面版。后续在同目录补装权重，可以直接点「刷新组件」。检查结果中的 `restoreFaces`、`deflicker`、`interpolate` 和 `upscale` 分别表示四项的文件及依赖状态，任一项就绪时 `ready` 为 `true`。状态检查不加载显卡。运行时仅在本机读写镜头与模型。原生后期和含 KEEP 的任务每镜启动独立进程。其余 TensorRT 补帧和超分任务可以复用进程，空闲 120 秒后自动释放。
 
-两个模型分别存放在 `.local/ComfyUI_windows_portable/ComfyUI/models/` 下的 `frame_interpolation/rife_v4.26.safetensors` 和 `upscale_models/RealESRGAN_x2plus.pth`。模型加载和推理使用 [ComfyUI 原生补帧节点](https://docs.comfy.org/built-in-nodes/FrameInterpolationModelLoader) 和 [原生超分节点](https://docs.comfy.org/built-in-nodes/ImageUpscaleWithModel)。如果文件校验失败，先将报错的权重移出模型目录，再重跑安装命令。网络中断后重跑会复用已校验完成的文件。
+两个模型分别存放在 `.local/ComfyUI_windows_portable/ComfyUI/models/` 下的 `frame_interpolation/rife_v4.26.safetensors` 和 `upscale_models/RealESRGAN_x2plus.pth`。原生路径的模型加载和推理使用 [ComfyUI 原生补帧节点](https://docs.comfy.org/built-in-nodes/FrameInterpolationModelLoader) 和 [原生超分节点](https://docs.comfy.org/built-in-nodes/ImageUpscaleWithModel)。如果文件校验失败，先将报错的权重移出模型目录，再重跑安装命令。网络中断后重跑会复用已校验完成的文件。
+
+已有这些模型时，可选装本机 TensorRT 后期引擎。运行 `npm run local:tensorrt` 后，在「模型接入设置 → 本机批量与推理引擎」中确认检测到 RIFE 和 Real-ESRGAN。自动选择会按整条镜头检查可用性。遇到明显硬切时会尝试用原生节点重新处理。只想用原生节点时，选择「PyTorch」。详见[本机加速和画面一致性](acceleration.md)。
 
 ## 使用限制
 

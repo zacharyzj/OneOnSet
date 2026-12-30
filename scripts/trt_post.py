@@ -36,10 +36,14 @@ def plans():
     result = []
     for kind in KINDS:
         try:
-            entry = json.loads((CACHE / (kind + ".json")).read_text(encoding="utf-8"))
+            manifest = CACHE / (kind + ".json")
+            if manifest.resolve() != manifest or not manifest.is_file() or manifest.stat().st_size > 4096:
+                continue
+            entry = json.loads(manifest.read_text(encoding="utf-8"))
             path = CACHE / (kind + ".plan")
             if (entry["version"] == VERSION and entry["format"] == FORMAT and entry["effect"] == kind
-                    and path.resolve() == path and path.stat().st_size == entry["bytes"]):
+                    and path.resolve() == path and path.is_file()
+                    and 0 < path.stat().st_size == entry["bytes"] < 512 * 1024**2):
                 result.append(kind)
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -94,9 +98,13 @@ class Engine:
         self.network = self.runtime.deserialize_cuda_engine(data if data is not None else read_plan(self.torch, kind))
         if self.network is None:
             raise RuntimeError("模型引擎与当前显卡不兼容。")
-        self.context = self.network.create_execution_context()
+        # Reserve activations for the actual frame, not the maximum of the
+        # whole dynamic profile (which includes both landscape and portrait).
+        self.context = self.network.create_execution_context(trt.ExecutionContextAllocationStrategy.USER_MANAGED)
         if self.context is None:
             raise RuntimeError("显存不足，无法初始化 TensorRT。")
+        self.scratch = None
+        self.shape = None
         self.dtypes = {}
         for i in range(self.network.num_io_tensors):
             name = self.network.get_tensor_name(i)
@@ -110,18 +118,28 @@ class Engine:
         if set(inputs) != self.dtypes.keys() - {"frame"}:
             raise ValueError("引擎输入不匹配。")
         ctx = self.context
+        h, w = next(iter(inputs.values())).shape[2:]
+        changed = (h, w) != self.shape
         for name, tensor in inputs.items():
             if not tensor.is_cuda or tensor.dtype != self.dtypes[name]:
                 raise ValueError("TensorRT 输入格式不匹配。")
             inputs[name] = tensor.contiguous()
-            if name != "divisor" and not ctx.set_input_shape(name, tuple(tensor.shape)):
+            if name != "divisor" and (tensor.shape[2:] != (h, w) or
+                    (changed and not ctx.set_input_shape(name, tuple(tensor.shape)))):
                 raise ValueError("输入不在编译尺寸范围内。")
             if not ctx.set_tensor_address(name, inputs[name].data_ptr()):
                 raise RuntimeError("TensorRT 输入绑定失败。")
-        h, w = next(iter(inputs.values())).shape[2:]
         shape = tuple(ctx.get_tensor_shape("frame"))
         if shape != (1, 3, h*self.factor, w*self.factor):
             raise ValueError("引擎输出尺寸不匹配。")
+        if changed:
+            size = ctx.update_device_memory_size_for_shapes()
+            if size <= 0:
+                raise RuntimeError("TensorRT 无法计算此画幅需要的显存。")
+            if self.scratch is None or self.scratch.numel() < size:
+                self.scratch = self.torch.empty(size, dtype=self.torch.uint8, device="cuda")
+            ctx.set_device_memory(self.scratch.data_ptr(), self.scratch.numel())
+            self.shape = (h, w)
         frame = self.torch.empty(shape, device="cuda", dtype=self.dtypes["frame"])
         if (not ctx.set_tensor_address("frame", frame.data_ptr())
                 or not ctx.execute_async_v3(self.torch.cuda.current_stream().cuda_stream)):
@@ -174,9 +192,54 @@ class TiledUpscaler:
         return output.div_(self.denominator)
 
 
+def has_obvious_cut(path):
+    """Find likely edit boundaries before CUDA initialization or expensive upscaling."""
+    import av
+    # An intra frame can be coded without a keyframe flag inside a short GOP.
+    # Packet size only shortlists timestamps. It never decides the backend.
+    candidates = set()
+    first = None
+    with av.open(path) as check:
+        for i, packet in enumerate(check.demux(video=0)):
+            if i >= 4096:
+                break
+            if packet.pts is None or not packet.size:
+                continue
+            if first is None:
+                first = packet.size
+            elif packet.is_keyframe or packet.size >= first * .7:
+                candidates.add(packet.pts)
+    if not candidates:
+        return False
+    import numpy as np
+    with av.open(path) as check:
+        stream = check.streams.video[0]
+        stream.codec_context.thread_count = 2
+        previous = None
+        for i, frame in enumerate(check.decode(stream)):
+            if i >= 4096:
+                break
+            if (frame.width, frame.height) != (stream.width, stream.height) or max(frame.width, frame.height) > 1920:
+                return True
+            if previous is not None and frame.pts in candidates:
+                if (frame.width, frame.height) != (previous.width, previous.height):
+                    return True
+                a = previous.to_ndarray(format="rgb24")[::4, ::4].astype("f")
+                b = frame.to_ndarray(format="rgb24")[::4, ::4].astype("f")
+                if np.abs(a - b).mean() > 255 * .201:
+                    return True
+                candidates.discard(frame.pts)
+                if not candidates:
+                    break
+            previous = frame
+    return False
+
+
 def frames(source, enabled):
     """Decode once. Both models and intermediate tensors stay on the same CUDA stream."""
     import av
+    if "interpolate" in enabled and has_obvious_cut(source.name):
+        raise RuntimeError("检测到明显切换，改用原生补帧。")
     torch, _ = libraries()
     track = source.streams.video[0]
     w, h = track.width, track.height

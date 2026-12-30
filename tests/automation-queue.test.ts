@@ -3,6 +3,8 @@ import test from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { disabledAccess, jobView, WorkflowQueue } from '../src/automationQueue.ts'
 import { emptyEpisode, makeProject, presets } from '../src/project.ts'
+import { castVoices } from '../src/dubbingVoice.ts'
+import { batchVoiceSlot, voiceSlot, postSlot } from '../src/soundScheduling.ts'
 import type { JobState, WorkflowLedger } from '../src/automationTypes.ts'
 import type { Project, Shot } from '../src/types.ts'
 
@@ -174,7 +176,10 @@ test('只读时间查询按实际剪辑定位，切点不重复计入，保留�
   assert.equal((await inspect({ shot: 4 })).items[1].startMs, 6625)
   const pair = await inspect({ atMs: 7200, referenceMs: 0 })
   assert.deepEqual(pair.reference, { shot: 1, atMs: 0, offsetMs: 0 })
-  assert.deepEqual(pair.items.map((s) => s.shot), [1, 3, 4])
+  assert.deepEqual(
+    pair.items.map((s) => s.shot),
+    [1, 3, 4],
+  )
   assert.equal(pair.items[0].camera, first.camera)
   assert.equal(pair.items[0].visualPlan, first.description)
   const same = await inspect({ atMs: 2600, referenceMs: 2000 })
@@ -437,6 +442,40 @@ test('自动制作的云端形象、分镜配图和离线视频不占用其他�
   assert.deepEqual(ran, ['generate_assets', 'generate_frames', 'generate_video'])
 })
 
+test('单项减闪和已绑定的 Kokoro 配音进 CPU 队列，混用其他模型时保留 GPU 顺序', async () => {
+  const { queue, args, host, a } = setup()
+  a.assets = [{ id: 'actor', kind: 'character', name: '林', description: '', variant: '', episodes: [1] }]
+  a.characterVoices = { 林: { kind: 'preset', voice: 'kokoro:0' } }
+  const shot = a.episodes[0].shots[0]
+  shot.dialogue = '林：一起喝杯茶吧。'
+  shot.characters = ['林']
+  const cast = castVoices(a)
+  assert.equal(batchVoiceSlot(cast, [shot]), 'cpu')
+  assert.equal(voiceSlot(cast, ['cast:林', 'kokoro:1']), 'cpu')
+  assert.equal(voiceSlot(cast, ['cast:林', 'Vivian']), 'gpu')
+  assert.equal(voiceSlot(cast, ['cast:缺失']), 'gpu')
+  assert.equal(postSlot({ deflicker: true, interpolate: false, upscale: false, restoreFaces: true }), 'gpu')
+  const slots: string[] = []
+  host.withGpu = async (_id, _signal, work) => {
+    slots.push('gpu')
+    return work()
+  }
+  host.withCpu = async (_id, _signal, work) => {
+    slots.push('cpu')
+    return work()
+  }
+  for (const [id, action, options] of [
+    ['speech', 'generate_voice', {}],
+    ['auto', 'generate_voice', { autoCast: true }],
+    ['flicker', 'postprocess', { effects: ['deflicker'] }],
+    ['both', 'postprocess', { effects: ['deflicker', 'upscale'] }],
+  ] as const) {
+    const job = (await queue.call(action, { ...args, ...options, requestId: id })) as JobView
+    await finish(queue, job.jobId, 'completed')
+  }
+  assert.deepEqual(slots, ['cpu', 'gpu', 'cpu', 'gpu'])
+})
+
 test('等待 GPU 时暂停会取消等待，即使刚好拿到资源也不会提交；恢复后只执行一次', async () => {
   const hold = gate()
   const entered = gate()
@@ -694,7 +733,10 @@ test('MCP 状态查询、启动本机服务、取消待找回任务以及修改�
   await assert.rejects(queue.call('start_local_service', { service: 'h3' }), /只读/)
   await assert.rejects(queue.call('cancel_pending_video', { projectId: a.id, episode: 1, shot: 1 }), /只读/)
   await assert.rejects(queue.call('update_project', { projectId: a.id, title: '新标题' }), /只读/)
-  await assert.rejects(queue.call('update_shot', { projectId: a.id, episode: 1, shot: 1, seconds: 4 }), /只读/)
+  await assert.rejects(
+    queue.call('update_shot', { projectId: a.id, episode: 1, shot: 1, seconds: 4 }),
+    /只读/,
+  )
 
   // Write permission enables service startup, pending recovery guard, and metadata updates.
   queue.configure({ ...write, scope: a.id })

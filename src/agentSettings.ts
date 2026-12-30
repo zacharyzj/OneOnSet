@@ -159,9 +159,9 @@ function publicDefaults(data: Record<string, unknown>) {
   if (typeof data.preferGeminiCli === 'boolean') result.preferGeminiCli = data.preferGeminiCli
   if (isComfyProfile(data.comfyProfile)) result.comfyProfile = data.comfyProfile
   if (isWanAttention(data.wanAttention)) result.wanAttention = data.wanAttention
-  if (isLocalEngine(data.localEngine)) result.localEngine=data.localEngine
-  if (isPostBackend(data.postBackend)) result.postBackend=data.postBackend
-  if(typeof data.reuseWorkers==='boolean')result.reuseWorkers=data.reuseWorkers
+  if (isLocalEngine(data.localEngine)) result.localEngine = data.localEngine
+  if (isPostBackend(data.postBackend)) result.postBackend = data.postBackend
+  if (typeof data.reuseWorkers === 'boolean') result.reuseWorkers = data.reuseWorkers
   const minutes = data.textTimeoutMinutes
   if (typeof minutes === 'number' && minutes !== defaultTextTimeout && textTimeoutChoices.includes(minutes))
     result.textTimeoutMinutes = minutes

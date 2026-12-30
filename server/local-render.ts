@@ -9,52 +9,78 @@ import { withDeadline } from './deadline.ts'
 import type { FaceReport, SoundTool } from '../src/sound.ts'
 import { musicTimeout, postprocessTimeout, speechTimeout, syncTimeout } from '../src/timeouts.ts'
 
-import { cpuResident, gpuResident, localEnvironment, stopOwnedProcess, type ResidentKey, type ResidentSlot, type ResidentCapabilities } from './resident-worker.ts'
+import {
+  cpuResident,
+  gpuResident,
+  localEnvironment,
+  stopOwnedProcess,
+  type ResidentKey,
+  type ResidentSlot,
+  type ResidentCapabilities,
+} from './resident-worker.ts'
 import type { ComfyPreferences } from '../src/comfyPerformance.ts'
 
 // One FIFO for CUDA across every open project, plus one bounded CPU lane.
 // A task starts its own deadline after queueing, and never outlives its cleanup.
 class RenderLane {
-  private tail=Promise.resolve()
-  pending=0
-  private worker:ResidentSlot
-  constructor(worker:ResidentSlot){this.worker=worker}
-  run<T>(signal:AbortSignal, generate:()=>Promise<T>, keep?:ResidentKey):Promise<T>{
+  private tail = Promise.resolve()
+  pending = 0
+  private worker: ResidentSlot
+  constructor(worker: ResidentSlot) {
+    this.worker = worker
+  }
+  run<T>(signal: AbortSignal, generate: () => Promise<T>, keep?: ResidentKey): Promise<T> {
     this.pending++
-    const work=this.tail.then(async()=>{
-      signal.throwIfAborted()
-      await this.worker.release(keep)
-      signal.throwIfAborted()
-      return generate()
-    }).finally(()=>{this.pending--})
-    this.tail=work.then(()=>{},()=>{})
+    const work = this.tail
+      .then(async () => {
+        signal.throwIfAborted()
+        await this.worker.release(keep)
+        signal.throwIfAborted()
+        return generate()
+      })
+      .finally(() => {
+        this.pending--
+      })
+    this.tail = work.then(
+      () => {},
+      () => {},
+    )
     return work
   }
 }
-const gpu=new RenderLane(gpuResident)
-const cpu=new RenderLane(cpuResident)
+const gpu = new RenderLane(gpuResident)
+const cpu = new RenderLane(cpuResident)
 
 export function renderWhenIdle<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
   if (gpu.pending) return Promise.reject(Error('本机正在生成或排队，请等任务完成后再试。'))
   return renderLocal(signal, run)
 }
-export function renderLocal<T>(signal: AbortSignal, generate: () => Promise<T>): Promise<T> {
-  return gpu.run(signal,generate)
+export function renderLocal<T>(
+  signal: AbortSignal,
+  generate: () => Promise<T>,
+  keep?: ResidentKey,
+): Promise<T> {
+  return gpu.run(signal, generate, keep)
 }
 export function renderCPU<T>(signal: AbortSignal, generate: () => Promise<T>): Promise<T> {
-  return cpu.run(signal,generate)
+  return cpu.run(signal, generate)
 }
 
-export function localWorkerStatus(){
-  return {gpu:gpuResident.status(),cpu:cpuResident.status(),gpuQueue:gpu.pending,cpuQueue:cpu.pending}
+export function localWorkerStatus() {
+  return {
+    gpu: gpuResident.status(),
+    cpu: cpuResident.status(),
+    gpuQueue: gpu.pending,
+    cpuQueue: cpu.pending,
+  }
 }
-export async function releaseLocalWorkers(){
-  if(gpu.pending||cpu.pending)throw Error('本机正在生成或排队，请等任务完成后再释放常驻组件。')
-  await Promise.all([gpuResident.release(),cpuResident.release()])
-  return '已释放工作室常驻的音视频组件。'
+export async function releaseLocalWorkers() {
+  if (gpu.pending || cpu.pending) throw Error('本机正在生成或排队，请等任务完成后再释放常驻组件。')
+  await Promise.all([gpuResident.release(), cpuResident.release()])
+  return '已释放工作室常驻的本机组件。'
 }
-export function shutdownLocalWorkers(){
-  return Promise.allSettled([gpuResident.shutdown(),cpuResident.shutdown()])
+export function shutdownLocalWorkers() {
+  return Promise.allSettled([gpuResident.shutdown(), cpuResident.shutdown()])
 }
 
 const local = join(root, '.local')
@@ -116,20 +142,21 @@ const limits = {
 const effects = ['restoreFaces', 'deflicker', 'upscale', 'interpolate'] as const
 const effectNames = { restoreFaces: 'KEEP 修脸', deflicker: '减闪', upscale: '超分辨率', interpolate: '补帧' }
 const missingKeep = 'KEEP 修脸未就绪，请在组件目录运行 npm run local:keep，或取消勾选。'
-type WorkerResult = Partial<Record<(typeof effects)[number], boolean>> & ResidentCapabilities & {
-  tensorrt?:string[]
-  retryNative?:boolean
-  backend?:'tensorrt'|'native'|'fallback'
-  faceReport?: FaceReport
-  timing?: import('../src/sound.ts').TimingReport
-  words?: { text: string; start: number; end: number }[]
-  ok?: boolean
-  detail?: string
-  seconds?: number
-  width?: number
-  height?: number
-  fps?: number
-}
+type WorkerResult = Partial<Record<(typeof effects)[number], boolean>> &
+  ResidentCapabilities & {
+    tensorrt?: string[]
+    retryNative?: boolean
+    backend?: 'tensorrt' | 'native' | 'fallback'
+    faceReport?: FaceReport
+    timing?: import('../src/sound.ts').TimingReport
+    words?: { text: string; start: number; end: number }[]
+    ok?: boolean
+    detail?: string
+    seconds?: number
+    width?: number
+    height?: number
+    fps?: number
+  }
 const missingClone =
   '本机缺少 Qwen3-TTS 0.6B Base。请在组件目录运行 npm run local:speech -- setup --part clone，桌面版首次安装后运行 npm run local:link 并重启。'
 const missingInstructed =
@@ -156,27 +183,26 @@ const missing = (kind: Worker) => ({
     '。桌面版首次安装后运行 npm run local:link 并重启。',
 })
 
-function failure(kind:Worker,mode:'status'|'run'|'align',data:object,msg:string){
-      if (mode === 'align') return Error(msg || '本机逐词对齐失败，请检查对齐组件。')
-      if (kind === 'timing') return Error(msg || '自动口型校准失败，请检查本机口型组件。')
-      if (kind === 'postprocess')
-        return Error(msg || '视频后期处理失败，请检查组件、显存和输入视频。')
-      if (kind === 'sync' && 'model' in data && data.model === 'latentsync')
-        return Error('LatentSync 1.6 处理失败。' + (msg || '请检查本地组件、说话人位置和显存。'))
-      const hint = /out of memory|显存|内存/i.test(msg)
-        ? '显存或内存不足，请释放资源后重试。'
-        : /人脸|face/i.test(msg)
-          ? '没有检测到清晰的人脸，请使用单人正面镜头。'
-          : /时长|duration/i.test(msg)
-            ? '音频与镜头时长不匹配，请调整台词或镜头长度。'
-            : '请检查本地组件和输入素材。'
-      return Error(labels[kind] + ' 处理失败。' + hint)
+function failure(kind: Worker, mode: 'status' | 'run' | 'align', data: object, msg: string) {
+  if (mode === 'align') return Error(msg || '本机逐词对齐失败，请检查对齐组件。')
+  if (kind === 'timing') return Error(msg || '自动口型校准失败，请检查本机口型组件。')
+  if (kind === 'postprocess') return Error(msg || '视频后期处理失败，请检查组件、显存和输入视频。')
+  if (kind === 'sync' && 'model' in data && data.model === 'latentsync')
+    return Error('LatentSync 1.6 处理失败。' + (msg || '请检查本地组件、说话人位置和显存。'))
+  const hint = /out of memory|显存|内存/i.test(msg)
+    ? '显存或内存不足，请释放资源后重试。'
+    : /人脸|face/i.test(msg)
+      ? '没有检测到清晰的人脸，请使用单人正面镜头。'
+      : /时长|duration/i.test(msg)
+        ? '音频与镜头时长不匹配，请调整台词或镜头长度。'
+        : '请检查本地组件和输入素材。'
+  return Error(labels[kind] + ' 处理失败。' + hint)
 }
 
 function invoke(kind: Worker, mode: 'status' | 'run' | 'align', data: object, signal: AbortSignal) {
   return new Promise<WorkerResult>((resolve, reject) => {
     signal.throwIfAborted()
-    const env=localEnvironment()
+    const env = localEnvironment()
     const child = childProcess.spawn(python(kind), ['-s', '-B', command(kind), mode], {
       cwd: root,
       windowsHide: true,
@@ -184,7 +210,7 @@ function invoke(kind: Worker, mode: 'status' | 'run' | 'align', data: object, si
       stdio: ['pipe', 'pipe', 'ignore'],
     })
     let out = ''
-    const stop=()=>stopOwnedProcess(child)
+    const stop = () => stopOwnedProcess(child)
     signal.addEventListener('abort', stop, { once: true })
     child.stdin.on('error', () => {})
     child.stdout.setEncoding('utf8')
@@ -201,9 +227,15 @@ function invoke(kind: Worker, mode: 'status' | 'run' | 'align', data: object, si
       } catch {}
       if (mode === 'status' && typeof result?.ready === 'boolean') return resolve(result)
       if (code === 0 && result?.ok === true) return resolve(result)
-      if(kind==='postprocess'&&mode==='run'&&'backend' in data&&data.backend==='tensorrt'&&
-        (result?.retryNative===true||!result))return resolve({retryNative:true})
-      reject(failure(kind,mode,data,typeof result?.detail === 'string' ? result.detail : ''))
+      if (
+        kind === 'postprocess' &&
+        mode === 'run' &&
+        'backend' in data &&
+        data.backend === 'tensorrt' &&
+        (result?.retryNative === true || !result)
+      )
+        return resolve({ retryNative: true })
+      reject(failure(kind, mode, data, typeof result?.detail === 'string' ? result.detail : ''))
     })
     child.stdin.end(JSON.stringify(data))
   })
@@ -251,7 +283,9 @@ export async function soundStatus() {
               deflicker: status?.deflicker === true,
               upscale: status?.upscale === true,
               interpolate: status?.interpolate === true,
-              ...(Array.isArray(status?.tensorrt)&&{tensorrt:status.tensorrt.filter(x=>x==='interpolate'||x==='upscale')}),
+              ...(Array.isArray(status?.tensorrt) && {
+                tensorrt: status.tensorrt.filter((x) => x === 'interpolate' || x === 'upscale'),
+              }),
             },
           ]
         }
@@ -340,7 +374,14 @@ function postprocessedClip(
     !(seconds > 0 && seconds <= 60.1)
   )
     throw Error('本机后期未返回有效的分辨率、帧率或时长。')
-  const clip = { video, width, height, seconds, fps,...((backend==='native'||backend==='tensorrt'||backend==='fallback')&&{backend}) }
+  const clip = {
+    video,
+    width,
+    height,
+    seconds,
+    fps,
+    ...((backend === 'native' || backend === 'tensorrt' || backend === 'fallback') && { backend }),
+  }
   if (!keep) return clip
   if (
     !faceReport ||
@@ -423,7 +464,11 @@ function checkedWords(words: WorkerResult['words']) {
   })
 }
 
-export async function soundRequest(data: Record<string, unknown>, signal: AbortSignal, preferences: ComfyPreferences = {}) {
+export async function soundRequest(
+  data: Record<string, unknown>,
+  signal: AbortSignal,
+  preferences: ComfyPreferences = {},
+) {
   signal.throwIfAborted()
   const { kind, text, voice, seconds, prompt } = data
   if (
@@ -561,23 +606,52 @@ export async function soundRequest(data: Record<string, unknown>, signal: AbortS
   else if (reference) optional = 'clone'
   const required = optional ? speechComponents[optional] : missing(worker).detail
   if (!installed(worker)) throw Error(args.restoreFaces ? missingKeep : required)
-  const cpuOnly = worker === 'kokoro' || kind === 'align' || kind === 'timing' ||
+  const cpuOnly =
+    worker === 'kokoro' ||
+    kind === 'align' ||
+    kind === 'timing' ||
     (kind === 'postprocess' && !args.restoreFaces && !args.upscale && !args.interpolate)
-  const lane=cpuOnly?cpu:gpu
-  const slot=cpuOnly?cpuResident:gpuResident
-  const key: ResidentKey | undefined = preferences.reuseWorkers===false ? undefined :
-    optional ?? (worker==='speech' ? 'qwen' : worker==='sync' ? args.model==='latentsync'?'latent':'muse':
-    worker==='music'||worker==='kokoro'?worker:undefined)
+  const lane = cpuOnly ? cpu : gpu
+  const slot = cpuOnly ? cpuResident : gpuResident
+  const acceleration = kind === 'postprocess' && (args.interpolate === true || args.upscale === true)
+  const key: ResidentKey | undefined =
+    preferences.reuseWorkers === false
+      ? undefined
+      : acceleration && !args.restoreFaces && preferences.postBackend !== 'native'
+        ? 'trt'
+        : (optional ??
+          (worker === 'speech'
+            ? 'qwen'
+            : worker === 'sync'
+              ? args.model === 'latentsync'
+                ? 'latent'
+                : 'muse'
+              : worker === 'music' || worker === 'kokoro'
+                ? worker
+                : undefined))
   const work = async (deadline: AbortSignal) => {
-    const state:WorkerResult = (key && slot.capabilities(key)) ?? await invoke(worker, 'status', {}, deadline)
-    const execute=async (params:object):Promise<WorkerResult>=>{
-      const mode=kind==='align'?'align':'run'
-      if(!key||state.resident!==1||!fs.existsSync(join(root,'scripts','resident_worker.py'))){
+    const state: WorkerResult =
+      (key && key !== 'trt' ? slot.capabilities(key) : undefined) ??
+      (await invoke(worker, 'status', {}, deadline))
+    const execute = async (params: object): Promise<WorkerResult> => {
+      const mode = kind === 'align' ? 'align' : 'run'
+      if (
+        !key ||
+        state.resident !== 1 ||
+        !fs.existsSync(join(root, 'scripts', 'resident_worker.py')) ||
+        (key === 'trt' && (!('backend' in params) || params.backend !== 'tensorrt'))
+      ) {
         await slot.release()
-        return invoke(worker,mode,params,deadline)
+        return invoke(worker, mode, params, deadline)
       }
-      const result=await slot.run(key,params,deadline,state)
-      if(!result.ok)throw failure(worker,mode,params,typeof result.detail==='string'?result.detail:'')
+      const result = await slot.run(key, params, deadline, state).catch((error) => {
+        deadline.throwIfAborted()
+        if (key === 'trt') return { ok: false, retryNative: true, detail: '' }
+        throw error
+      })
+      if (key === 'trt' && result.retryNative === true) return { retryNative: true }
+      if (!result.ok)
+        throw failure(worker, mode, params, typeof result.detail === 'string' ? result.detail : '')
       return result
     }
     if (kind === 'sync' && args.model === 'latentsync' && state.latentsync?.ready !== true)
@@ -622,18 +696,25 @@ export async function soundRequest(data: Record<string, unknown>, signal: AbortS
       }
       const output = join(job, video ? 'output.mp4' : 'output.wav')
       // CPU-only speech and deflickering do not need ComfyUI to unload its models.
-      if(!cpuOnly) await Promise.all([releaseManagedH3(), releaseManagedModels()])
-      const acceleration=kind==='postprocess'&&(args.interpolate===true||args.upscale===true)
-      const trt=acceleration&&preferences.postBackend!=='native'&&Array.isArray(state.tensorrt)&&
-        (!args.interpolate||state.tensorrt.includes('interpolate'))&&(!args.upscale||state.tensorrt.includes('upscale'))
-      let result = await execute({ ...args, output,...(trt&&{backend:'tensorrt'}) })
-      if(trt&&result.retryNative===true){
+      if (!cpuOnly) await Promise.all([releaseManagedH3(), releaseManagedModels()])
+      const trt =
+        acceleration &&
+        preferences.postBackend !== 'native' &&
+        Array.isArray(state.tensorrt) &&
+        (!args.interpolate || state.tensorrt.includes('interpolate')) &&
+        (!args.upscale || state.tensorrt.includes('upscale'))
+      let result = await execute({ ...args, output, ...(trt && { backend: 'tensorrt' }) })
+      if (trt && result.retryNative === true) {
         deadline.throwIfAborted()
-        if(fs.existsSync(output))throw Error('后期组件意外写入了文件，为保护结果未重试。')
-        result=await invoke(worker,'run',{...args,output},deadline)
-        result.backend='fallback'
-      }else if(acceleration&&!trt&&(preferences.postBackend==='tensorrt'||Array.isArray(state.tensorrt))){
-        result.backend=preferences.postBackend==='tensorrt'?'fallback':'native'
+        if (fs.existsSync(output)) throw Error('后期组件意外写入了文件，为保护结果未重试。')
+        result = await invoke(worker, 'run', { ...args, output }, deadline)
+        result.backend = 'fallback'
+      } else if (
+        acceleration &&
+        !trt &&
+        (preferences.postBackend === 'tensorrt' || Array.isArray(state.tensorrt))
+      ) {
+        result.backend = preferences.postBackend === 'tensorrt' ? 'fallback' : 'native'
       }
       if (kind === 'timing') {
         if (

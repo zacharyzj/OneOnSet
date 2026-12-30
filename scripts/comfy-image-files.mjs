@@ -7,6 +7,14 @@ const qwen = [
   'https://huggingface.co/Comfy-Org/z_image_turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors',
 ]
 
+// Optional C++ encoder. Keep it out of the normal ComfyUI image installation.
+export const cppEncoder = [
+  'text_encoders/qwen_3_4b.safetensors',
+  8044982048,
+  '6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a',
+  'https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/429cce00bd1829a3dfd6c57c3204772542876215/split_files/text_encoders/qwen_3_4b.safetensors',
+]
+
 export const imageFiles = {
   'z-image-turbo': [
     [
