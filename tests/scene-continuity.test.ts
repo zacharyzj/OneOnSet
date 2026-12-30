@@ -106,6 +106,50 @@ test('同一地点先定全景。跨八镜审查批次回场仍能定位上次�
   assert.equal(calls, 2)
 })
 
+test('跨批次连续动作双向传递镜头计划，首尾不越界，邻镜的对白、返工指令和图片不随计划传递', async (t) => {
+  const { p, episode } = fixture()
+  const a = episode.shots[7],
+    b = episode.shots[8]
+  Object.assign(a, {
+    scene: '候诊区',
+    camera: '平视向右',
+    expectation: '医生越过前景，奔向窗边',
+    dialogue: '只在第一组出现',
+  })
+  Object.assign(b, {
+    scene: '候诊区',
+    camera: '靠窗反打',
+    expectation: '医生第一次接住下滑的人',
+    dialogue: '只在第二组出现',
+    videoPrompt: '仅本镜的自定返工要求',
+    firstFrame: image('private'),
+  })
+  p.agents.director = 'codex'
+  const batches: { number: number; previousView?: unknown; nextView?: unknown }[][] = []
+  t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    const { prompt, refs } = JSON.parse(String(init.body))
+    assert.deepEqual(refs, [])
+    assert.doesNotMatch(prompt, /仅本镜的自定返工要求|data:image/)
+    assert.doesNotMatch(prompt, batches.length ? /只在第一组出现/ : /只在第二组出现/)
+    batches.push(JSON.parse(prompt.split('\n').at(-1)).shots)
+    return Response.json({ value: JSON.stringify({ reviews: [] }) })
+  })
+  await auditStoryboard(p, episode, signal)
+  assert.deepEqual(
+    batches.map((x) => x.map((s) => s.number)),
+    [[1, 2, 3, 4, 5, 6, 7, 8], [9]],
+  )
+  assert.deepEqual(batches[0][7].nextView, { scene: '候诊区', expectation: b.expectation })
+  assert.deepEqual(batches[1][0].previousView, {
+    scene: '候诊区',
+    camera: a.camera,
+    expectation: a.expectation,
+  })
+  assert.equal(batches[1][0].nextView, undefined)
+  assert.ok(batches[0].slice(0, -1).every((s) => !s.nextView))
+  assert.equal(batches[0][0].previousView, undefined)
+})
+
 test('隔窗视线匹配区分移焦和移机，保留逆向调度与自定义返修', async (t) => {
   const { p, episode, first, back } = fixture()
   first.camera = '室外侧拍'

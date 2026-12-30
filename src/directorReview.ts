@@ -251,15 +251,17 @@ export async function auditStoryboard(
       return {
         ...brief(s, start + i),
         scenePlan: visits[start + i].plan,
-        // Keep the actual preceding setup at batch boundaries, even across locations.
+        // Both reviewers on a batch cut need the adjacent blocking plan.
+        // plannedView omits dialogue, image data and custom video prompts.
         previousView: i === 0 ? plannedView(episode.shots[start - 1]) : undefined,
+        nextView: i === slice.length - 1 ? plannedView(episode.shots[start + slice.length]) : undefined,
         staging: expression || continuity ? { expression, continuity } : undefined,
         soundPlan: planAmbience(episode, start + i).labels,
       }
     })
     const prompt = [
       '执行分镜完成审查。以下只有文字，按原镜号逐镜审查。明确哪些仍需成片验证。每个字段写一句具体短评，疑点为零用空数组。禁止改写镜头。',
-      '按相邻机位和视线目标核对主观镜头的眼高、朝向与遮挡，批次首镜参考 previousView。检查跨镜及镜内移焦、拉远时的光线变化有无依据，分别记下主体本色、整体环境和局部灯光的待核项。',
+      '按相邻机位和视线目标核对主观镜头的眼高、朝向与遮挡，批次首镜参考 previousView，末镜参考 nextView。邻镜仅作文字参照，不增加审查镜号。检查发现目标、靠近和首次接触之间是否缺少必要的过程，留意同场人流与路线能否接续。检查跨镜及镜内移焦、拉远时的光线变化有无依据，分别记下主体本色、整体环境和局部灯光的待核项。',
       '有 scenePlan 时，在 continuity 对照全景布局 layout、同场首镜 first 与上次同场镜 previous 的镜尾计划 previousEnd，检查机位、地标、轴线、进出路线与道具状态。reference 只标记图片是否存在，不能据此声称看过全景。缺图或过期注明待补。反打按机位推算，不按画面左右机械判错。',
       '按各镜 staging 检查表情与动作设计是否可拍，在对应字段给出待验证的具体时刻和部位。尊重原定景别、遮挡和表演，不能将待检项直接写成已发生的画面缺陷。',
       '按 expectation 核对动作结果、拟音和镜尾接续，按 voiceDirection 与 intonation 核对重音、停顿和音调起伏。没有音高或人声证据时标注待听检，不能用台词推断录音。每条有对白时在记录增加 delivery，按动作与台词选 neutral、startled（先惊后急）、urgent、excited、tender、questioning、angry 之一。在 speech 说明语气转折、重读与收尾。表演提示不能写入台词。',
