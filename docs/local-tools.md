@@ -1,12 +1,14 @@
 # OneOnSet · 一人片场 Windows 本机组件安装工具包
 
-**剧情配音**　v0.5.36 支持 MiniMax H3 原生对白和独立配音引导。请先查看[配音与听审](docs/dialogue.md)和[H3 节点及模型要求](docs/local-video-iterations.md)。工具包附有[导演 Skill](skills/muxu-director/SKILL.md)和[逐镜审查 Skill](skills/director-review/SKILL.md)。说明中的独立剧情脚本需在[同版源码](https://github.com/zacharyzj/OneOnSet/tree/v0.5.36)根目录运行。
+**v0.5.37 默认使用 MiniMax H3**　`npm run comfy:setup` 只检查 ComfyUI Desktop 的 H3 节点、配置和权重，无需安装 Wan。若要安装 Wan 5B，改用 `npm run comfy:5b`。请先更新工具包，v0.5.36 的 `comfy:setup` 仍会安装 Wan 5B。详见[本版更新说明](./releases/v0.5.37.md)。
 
-**只用云归档**　可直接在 v0.5.33 及后续桌面版的「云归档 → 阿里云盘 → 直接扫码」页安装和启停 OpenList，无需安装或登记工具包。连接已有 WebDAV 服务也可直接在工作室操作。详见 [OpenList 与 WebDAV 云归档](docs/releases/v0.5.33.md)。
+**剧情配音**　支持 MiniMax H3 原生对白和独立配音引导。请先查看[配音与听审](./dialogue.md)和[H3 节点及模型要求](./local-video-iterations.md)。工具包附有[导演 Skill](../skills/muxu-director/SKILL.md)和[逐镜审查 Skill](../skills/director-review/SKILL.md)。说明中的独立剧情脚本需在[同版源码](https://github.com/zacharyzj/OneOnSet/tree/v0.5.37)根目录运行。
 
-**记住此设备**　v0.5.35 起，可在「直接扫码」勾选「记住此设备」，重启后自动恢复登录。默认关闭。详见[设备登录、退出和重试](docs/releases/v0.5.35.md)。
+**只用云归档**　可直接在 v0.5.33 及后续桌面版的「云归档 → 阿里云盘 → 直接扫码」页安装和启停 OpenList，无需安装或登记工具包。连接已有 WebDAV 服务也可直接在工作室操作。详见 [OpenList 与 WebDAV 云归档](./releases/v0.5.33.md)。
 
-**只归档定稿**　v0.5.34 可在「云归档」里手选某一版 `.muxucut`，查看逐镜清单后归档。已登记本机工具时，工作室也会在工具根目录的 `release` 中查找同项目的成片工程。详见[定稿选择与恢复](docs/releases/v0.5.34.md)。
+**记住此设备**　v0.5.35 起，可在「直接扫码」勾选「记住此设备」，重启后自动恢复登录。默认关闭。详见[设备登录、退出和重试](./releases/v0.5.35.md)。
+
+**只归档定稿**　v0.5.34 可在「云归档」里手选某一版 `.muxucut`，查看逐镜清单后归档。已登记本机工具时，工作室也会在工具根目录的 `release` 中查找同项目的成片工程。详见[定稿选择与恢复](./releases/v0.5.34.md)。
 
 从旧版升级时请保留已登记的组件目录和其中的 `.local` 文件夹。OneOnSet 继续从原位置加载组件，已有模型无需重新下载。安装新工具包时请先退出旧版，避免覆盖正在运行的脚本。
 

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 assert.equal(process.platform, 'win32', '本机组件安装工具包需要在 Windows 上生成。')
@@ -80,6 +80,7 @@ for (const name of [
     'docs/releases/v0.5.33.md',
     'docs/releases/v0.5.34.md',
     'docs/releases/v0.5.35.md',
+    'docs/releases/v0.5.36.md',
     ...(existsSync(join(root, notes)) ? [notes] : []),
   ]),
   'skills/muxu-director/SKILL.md',
@@ -102,7 +103,20 @@ for (const name of [
   assert.ok((await lstat(source)).isFile(), '需要常规文件 ' + name)
   const data = await readFile(source)
   assert.ok(data.length, '文件不能为空 ' + name)
-  files.set(name === 'docs/local-tools.md' ? 'README.md' : name, data)
+  if (name === 'docs/local-tools.md') {
+    // The guide lives in docs/ on GitHub and at the root of the standalone ZIP.
+    const readme = data
+      .toString('utf8')
+      .replace(/\]\((\.\.?\/[^)\r\n]+)\)/g, (_, href) => '](' + posix.join('docs', href) + ')')
+    files.set('README.md', Buffer.from(readme))
+  } else files.set(name, data)
+}
+for (const [, href] of files
+  .get('README.md')
+  .toString('utf8')
+  .matchAll(/\]\(([^)\r\n]+)\)/g)) {
+  const [file] = href.split('#')
+  if (file && !/^https?:\/\//.test(file)) assert.ok(files.has(file), '工具包说明中的链接无效 ' + href)
 }
 
 await mkdir(join(root, 'release'), { recursive: true })

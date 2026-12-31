@@ -4,23 +4,23 @@
 
 OneOnSet 是一款本地优先的 AI 影视工作室。你可以在同一个工作区里写剧本、设计角色和场景、拆分镜头、剪辑并导出短剧或音乐短片。审片时，按成片时间找到对应分镜，重做单个镜头并检查前后衔接。每个项目都能单独配置编剧、美术统筹和分镜导演使用的模型，独立保存对话、剧本历史和提示词。
 
-**[下载 OneOnSet v0.5.36 · Windows x64](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.36/OneOnSet-0.5.36-win-x64.exe)**　·　[本机组件安装工具包（可选）](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.36/OneOnSet-0.5.36-local-tools.zip)　·　[更新说明与 SHA-256 校验文件](https://github.com/zacharyzj/OneOnSet/releases/tag/v0.5.36)
+**[下载 OneOnSet v0.5.37 · Windows x64](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.37/OneOnSet-0.5.37-win-x64.exe)**　·　[本机组件安装工具包（可选）](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.37/OneOnSet-0.5.37-local-tools.zip)　·　[更新说明与 SHA-256 校验文件](https://github.com/zacharyzj/OneOnSet/releases/tag/v0.5.37)
 
-**源码与下载版**　当前 `main` 分支默认使用本机 MiniMax H3，`npm run comfy:setup` 只检查安装情况。上方 v0.5.36 下载版需要手动选择 H3，随附工具包的同名命令会安装 Wan 5B。只用 H3 时请跳过该命令，按[H3 接入说明](docs/local-video-iterations.md)配置并刷新服务。
+**v0.5.37 默认使用 MiniMax H3**　新项目从 480p 开始。升级时，首页的常规和精品 Wan 预设会切换到 H3，保留兼容的分辨率。已有项目会沿用明确选定的模型。H3 权重需[另行准备](docs/local-video-iterations.md)，只用 H3 时无需安装 Wan。
 
 **旧版升级**　保存项目，退出旧版，在同一 Windows 账户下直接打开 OneOnSet。原来的项目、素材、设置和已登记的本机组件会继续使用。请保留 `%LOCALAPPDATA%\MuxuStudio` 及原组件目录，无需改名或迁移。已有客户端仍可使用 `muxu` 连接名和 `muxu-director` 技能。
 
-[v0.5.36 剧情配音与听审](docs/releases/v0.5.36.md) · [v0.5.31 审片与局部返修](docs/releases/v0.5.31.md) · [多窗口制作](docs/releases/v0.5.30.md) · [大项目性能测试](docs/large-project-performance.md)
+[v0.5.37 默认模型与升级说明](docs/releases/v0.5.37.md) · [v0.5.36 剧情配音与听审](docs/releases/v0.5.36.md) · [v0.5.31 审片与局部返修](docs/releases/v0.5.31.md) · [多窗口制作](docs/releases/v0.5.30.md) · [大项目性能测试](docs/large-project-performance.md)
 
 ## Windows 桌面版
 
 从 v0.5.7 起，点击右上角「本地工作区」旁的「打开本地路径」，即可在 Windows 资源管理器中定位到当前工作区的 `IndexedDB` 目录。窄窗口下按钮只显示文件夹图标。剧本、分镜和素材由所有项目共用的数据库管理，没有按项目命名的独立文件夹。请勿直接修改数据库文件。
 
-双击 `OneOnSet-0.5.36-win-x64.exe` 打开工作室。重复双击会唤回已打开的窗口。关闭窗口会同时停止内置服务。正常启动不会打开浏览器或控制台。只有主动选择 CLI 登录时，第三方登录流程可能需要浏览器或终端。
+双击 `OneOnSet-0.5.37-win-x64.exe` 打开工作室。重复双击会唤回已打开的窗口。关闭窗口会同时停止内置服务。正常启动不会打开浏览器或控制台。只有主动选择 CLI 登录时，第三方登录流程可能需要浏览器或终端。
 
 ### 剧情配音与听审（v0.5.36）
 
-- 在「助手分工 → 视频生成」选择本机 MiniMax H3，再在生成窗口设置「对白方式」。写实单人短句可试原生对白，多人、固定音色和严格节拍可用 Qwen3-TTS 或已有干声引导。原生录制无需预配音。
+- 在「助手分工 → 视频生成」确认使用本机 MiniMax H3，再在生成窗口设置「对白方式」。写实单人短句可试原生对白，多人、固定音色和严格节拍可用 Qwen3-TTS 或已有干声引导。原生录制无需预配音。
 - 在「审片与对比 → 成片验收」逐句盲听并核对口型与表情，再检查切点和整片。原生失败时保留试拍，在允许返工且具备引导能力时最多自动回退一次。详见[配音与回退](docs/dialogue.md)和[五项审片检查](docs/director-checks.md)。
 - 老用户可在本机 MCP 面板点「更新配置与 Skill」，重连后在新会话接续。已有工程保留原来的镜头和配音。
 
@@ -89,7 +89,7 @@ npm run package:win
 npm run package:tools
 ```
 
-打包结果位于 `release/`，包括 `OneOnSet-0.5.36-win-x64.exe`、`OneOnSet-0.5.36-local-tools.zip` 和各自的 `.sha256` 文件。只需桌面程序时可跳过最后一步。
+打包结果位于 `release/`，包括 `OneOnSet-0.5.37-win-x64.exe`、`OneOnSet-0.5.37-local-tools.zip` 和各自的 `.sha256` 文件。只需桌面程序时可跳过最后一步。
 
 首次打包从 NuGet 获取固定版本的 WebView2 SDK，校验 SHA-256 后缓存到 `.local/webview2`。脚本先执行类型检查和前端构建，使用 [Node.js 单文件应用](https://nodejs.org/api/single-executable-applications.html) 嵌入服务和静态资源，再用系统 .NET Framework 的 64 位 C# 编译器生成带图标和版本信息的 Windows 图形程序。
 
