@@ -26,8 +26,8 @@ async function generate(page: Page, mode: 'local' | 'review' | 'failure' | 'prev
       comfyui: {
         ready: true,
         port: 8188,
-        model: 'wan2.2-ti2v-5b',
-        detail: 'Wan 可用',
+        model: 'minimax-h3-i2v-int8',
+        detail: 'H3 可用',
         images: { 'flux-2-klein-4b': { ready: true, port: 8188, detail: 'Klein 可用' } },
       },
     },
@@ -120,7 +120,7 @@ async function generate(page: Page, mode: 'local' | 'review' | 'failure' | 'prev
   expect(image.prompt).toContain(direction.frame)
   expect(clip).toMatchObject({
     provider: 'comfyui',
-    model: 'wan2.2-ti2v-5b',
+    model: 'minimax-h3-i2v-int8',
     refs: [{ type: 'image', data: frame }],
   })
   expect(clip.prompt).toContain(direction.motion)

@@ -173,7 +173,7 @@ export function ShotFrame({
     <Modal title="镜头首帧" wide close={close}>
       <div className="snd">
         <small>
-          可上传图片，或用本机 FLUX.2 Klein 4B 合成首帧。Wan 和自定义 API
+          可上传图片，或用本机 FLUX.2 Klein 4B 合成首帧。本机和自定义 API
           图生视频会使用指定首帧，已有视频保留。
           恢复自动选择会移除指定首帧，可在分镜中重新补图。文生视频不会发送图片。
         </small>

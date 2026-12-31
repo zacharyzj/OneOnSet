@@ -1,6 +1,8 @@
 import { wan14Model as a14b, wanModel } from '../src/media.ts'
 import { samplingSize, sizes, type Dimensions } from '../src/wanDimensions.ts'
+import { videoOutput as wanOutput, type Graph } from './video-graph.ts'
 export { samplingSize, sizes } from '../src/wanDimensions.ts'
+export { wanOutput, type Graph }
 
 // Native Wan 2.2 5B hybrid and two-stage A14B I2V. Only the 5B graph
 // accepts a missing start_image to switch to text-to-video.
@@ -22,7 +24,6 @@ export const lightx2vFiles = {
   high: 'wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors',
   low: 'wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors',
 } as const
-export const wanOutput = '90'
 
 type Brief = {
   model?: string
@@ -40,10 +41,6 @@ type Shot = Brief & {
   seconds: number
   resolution?: string
 }
-export type Graph = Record<
-  string,
-  { class_type: string; inputs: Record<string, string | number | boolean | [string, number]> }
->
 
 // Base (non-distilled) schedule from the ComfyUI example. Only the weight
 // loaders change for GGUF. The second sampler continues the first trajectory.

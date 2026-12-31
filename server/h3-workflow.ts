@@ -1,16 +1,11 @@
 import { h3Model } from '../src/media.ts'
-import { sizes, wanOutput, type Graph } from './comfy-workflow.ts'
-
-export const h3Files = {
-  unet: 'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
-  clip: 'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
-  vae: 'minimax_h3_video_vae_int8_convrot.safetensors',
-  turbo: 'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors',
-} as const
+import { sizes } from '../src/videoDimensions.ts'
+import { videoOutput, type Graph } from './video-graph.ts'
+import { h3AudioVae, h3Files } from '../scripts/h3-profile.ts'
+export { h3AudioVae, h3Files }
 
 // Existing dialogue is a time-aligned condition. Keep the original dry
 // track in the project for playback and export, never decode a second voice.
-export const h3AudioVae = 'minimax_h3_audio_vae_fp32.safetensors'
 export const h3AudioNodes = ['LoadAudio', 'MiniMaxH3AddGuide']
 
 type Input = {
@@ -143,7 +138,7 @@ export function h3Workflow({
         images: ['124', 0],
       },
     },
-    [wanOutput]: {
+    [videoOutput]: {
       class_type: 'SaveVideo',
       inputs: {
         filename_prefix: prefix,

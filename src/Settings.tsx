@@ -7,7 +7,7 @@ import { Modal } from './ui.tsx'
 import { labels } from './project.ts'
 import {
   comfyImageModels,
-  comfyVideoModels,
+  optionalWanModels,
   comfyVideoStatus,
   h3Model,
   h3Inputs,
@@ -28,7 +28,7 @@ import {
 import { ImageApiSettings, imageApiChanges, type ImageApiDraft } from './ImageApiSettings.tsx'
 import { VideoApiSettings, videoApiChanges, type VideoApiDraft } from './VideoApiSettings.tsx'
 import { defaultTextTimeout, textTimeoutChoices } from './timeouts.ts'
-import { isTextCLI, providerIds } from './types.ts'
+import { isTextCLI, providerIds, type ComfyModelStatus } from './types.ts'
 import './settings.css'
 
 type Props = {
@@ -85,10 +85,9 @@ export function Settings({ connections, refresh, close, section }: Props) {
   const memory = comfy?.memory
   const activeMode = active?.profile === 's2v' ? undefined : active?.profile
   const missingImages = comfyImageModels.some(({ id }) => !comfy?.images?.[id]?.ready)
-  const missing5 = !comfyVideoStatus(comfy, wanModel.id)?.ready
-  const missing14 = !comfyVideoStatus(comfy, wan14Model.id)?.ready
+  const h3 = comfyVideoStatus(comfy, h3Model.id)
 
-  async function run(action: Exclude<typeof busy, ''>, service?: 'sound' | 'h3' | 'restart') {
+  async function run(action: Exclude<typeof busy, ''>, service?: 'sound' | 'h3' | 'wan14' | 'restart') {
     if (busy || testing) return
     setError('')
     setErrorSection(undefined)
@@ -150,13 +149,17 @@ export function Settings({ connections, refresh, close, section }: Props) {
               ? { h3: true }
               : service === 'sound'
                 ? { model: wanSoundModel.id }
-                : comfy?.canStart14
+                : service === 'wan14'
                   ? { model: wan14Model.id }
                   : {},
         )
         refresh({ ...next, media: { ...next.media, comfyui: state } })
         setServiceNote(
-          service === 'restart' ? '已切换本机推理模式。' : '本机 ComfyUI 已连接，请查看各模型的接入状态。',
+          service === 'restart'
+            ? '已切换本机推理模式。'
+            : service === 'h3'
+              ? '本机 MiniMax H3 已连接。'
+              : '本机 ComfyUI 已连接，请查看各模型的接入状态。',
         )
       } else if (action === 'refresh') {
         refresh(await api<Connections>('status', { refresh: true }))
@@ -174,6 +177,21 @@ export function Settings({ connections, refresh, close, section }: Props) {
     } finally {
       setBusy('')
     }
+  }
+
+  function modelHeading(label: string, kind: '图片' | '视频', status?: ComfyModelStatus) {
+    return (
+      <>
+        <div className="row access-name">
+          {status?.ready ? <CheckCircle2 size={17} className="access-ready" /> : <CircleDashed size={17} />}
+          <strong>{label}</strong>
+        </div>
+        <small>
+          {!connections ? '检测中…' : '本机' + kind + (status?.ready ? '已就绪' : '待接入')}
+          {status?.port && status.engine !== 'sdcpp' ? ' · 127.0.0.1:' + status.port : ''}
+        </small>
+      </>
+    )
   }
 
   function providerRow(id: ID) {
@@ -427,6 +445,64 @@ export function Settings({ connections, refresh, close, section }: Props) {
                   '。余量较少，建议等其他渲染完成再生成。缓存也会占用显存。'}
               </small>
             )}
+            <div className="local-models">
+              <section aria-label={h3Model.label}>
+                {modelHeading(h3Model.label, '视频', h3)}
+                {h3?.detail && <small>{h3.detail}</small>}
+                <small>{h3Inputs}</small>
+                <small>{h3AudioStatus(h3)}</small>
+                {h3?.ready && !h3.h3Audio && (
+                  <small>请在同一 ComfyUI 服务中检查 LoadAudio、MiniMaxH3AddGuide 和 H3 音频 VAE。</small>
+                )}
+                {connections &&
+                  !h3?.ready &&
+                  (comfy?.canStartH3 ? (
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => void run('comfyui', 'h3')}
+                    >
+                      启动 H3 服务
+                    </button>
+                  ) : (
+                    <small>
+                      请检查 Comfy Desktop 中的 H3 节点与 INT8 Turbo 权重。在源码目录运行{' '}
+                      <code>npm run comfy:setup</code> 检查安装， 再运行 <code>npm run comfy:start</code>{' '}
+                      并刷新状态。
+                    </small>
+                  ))}
+              </section>
+              {comfyImageModels.map(({ id, label }) => {
+                const status = comfy?.images?.[id]
+                return (
+                  <section key={id} aria-label={label}>
+                    {modelHeading(label, '图片', status)}
+                    {status?.detail && <small>{status.detail}</small>}
+                  </section>
+                )
+              })}
+            </div>
+            {connections && missingImages && !comfy?.canStart && (
+              <small>
+                如需本机生图，可运行 <code>npm run comfy:images</code>。
+                {connections.desktop ? (
+                  <>
+                    随后执行 <code>npm run local:link</code> 并重启桌面版。
+                  </>
+                ) : (
+                  <>
+                    随后执行 <code>npm run comfy:start -- --portable</code>。
+                  </>
+                )}
+                H3 可直接使用已准备好的首帧。
+              </small>
+            )}
+            {comfy?.canStart && (
+              <button type="button" className="btn" onClick={() => void run('comfyui')}>
+                {busy === 'comfyui' ? '正在启动本机服务…' : '启动本机 ComfyUI'}
+              </button>
+            )}
             <div className="comfy-preferences">
               <label>
                 本机推理模式
@@ -445,22 +521,6 @@ export function Settings({ connections, refresh, close, section }: Props) {
                   ))}
                 </select>
               </label>
-              <label>
-                Wan 注意力
-                <select
-                  aria-label="Wan 注意力"
-                  value={attention}
-                  onChange={(e) =>
-                    setPerformance({ ...performance, wanAttention: e.target.value as WanAttention })
-                  }
-                >
-                  {Object.entries(wanAttentionOptions).map(([key, name]) => (
-                    <option key={key} value={key}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
             </div>
             <small>
               {profile === 'low'
@@ -468,16 +528,7 @@ export function Settings({ connections, refresh, close, section }: Props) {
                 : profile === 'performance'
                   ? '自动调度显存和缓存，允许异步卸载。与其他 3D 软件同时渲染时可能明显变慢。'
                   : '优先用 GPU 编码文本，复用模型和参考图。'}
-              工作室下次启动普通服务时应用此模式。
-            </small>
-            <small>
-              注意力保存后仅影响新提交的 Wan 5B / A14B。
-              {attention === 'auto' && '性能模式优先用 INT8，其余模式用原生注意力。'}
-              {attention === 'sol' && 'Sol 用于较长序列，短镜头可能回退原生。'}
-              {(attention === 'sol' ||
-                attention === 'int8' ||
-                (attention === 'auto' && profile === 'performance')) &&
-                '缺少节点时用原生注意力。加速可能改变画面细节和动作。'}
+              工作室下次启动便携版 ComfyUI 时应用此模式。MiniMax H3 独立服务使用自己的启动参数。
             </small>
             {activeMode && activeMode !== profile && (
               <div className="row spread wrap">
@@ -487,145 +538,118 @@ export function Settings({ connections, refresh, close, section }: Props) {
                 </button>
               </div>
             )}
-            <div className="local-models">
-              {[
-                ...comfyImageModels.map(({ id, label }) => ({
-                  id,
-                  label,
-                  kind: '图片',
-                  status: comfy?.images?.[id],
-                })),
-                ...comfyVideoModels.map(({ id, label }) => ({
-                  id,
-                  label,
-                  kind: '视频',
-                  status: comfyVideoStatus(comfy, id),
-                })),
-              ].map(({ id, label, kind, status }) => (
-                <section key={id} aria-label={id === wanModel.id ? '本机视频服务' : label}>
-                  <div className="row access-name">
-                    {status?.ready ? (
-                      <CheckCircle2 size={17} className="access-ready" />
-                    ) : (
-                      <CircleDashed size={17} />
-                    )}
-                    <strong>{label}</strong>
-                  </div>
-                  <small>
-                    {!connections ? '检测中…' : '本机' + kind + (status?.ready ? '已就绪' : '待接入')}
-                    {status?.port && status.engine !== 'sdcpp' ? ' · 127.0.0.1:' + status.port : ''}
-                  </small>
-                  {id === wan14Model.id && comfy?.canStart14 && status?.engine !== 'sdcpp' ? (
-                    <small>已安装，可在本机 8000 端口启动，不影响原有服务。</small>
-                  ) : (
-                    status?.detail && <small>{status.detail}</small>
-                  )}
-                  {id === wanSoundModel.id && (
-                    <small>
-                      {status?.ready
-                        ? comfy?.videos?.[wanSoundModel.id]?.wanDeltas
-                          ? '语音与骨骼增量已就绪'
-                          : '原始权重可用，缺少独立增量。'
-                        : '需要 S2V、Wav2Vec2 与四步适配器。'}
-                      {!comfy?.videos?.[wanSoundModel.id]?.wanDeltas && <code>npm run comfy:s2v</code>}
-                    </small>
-                  )}
-                  {id === wanSoundModel.id && comfy?.canStartSound && (
-                    <>
-                      <small>为 16 GB 显卡预留 4.5 GB。请避免同时运行其他渲染。</small>
-                      <button
-                        className="btn"
-                        type="button"
-                        disabled={!!busy}
-                        onClick={() => void run('comfyui', 'sound')}
-                      >
-                        启动 S2V 优化服务
-                      </button>
-                    </>
-                  )}
-                  {id === wan14Model.id && <small>仅图生视频，需指定首帧或用 FLUX.2 Klein 4B 合成。</small>}
-                  {id === h3Model.id && (
-                    <>
-                      <small>{h3Inputs}</small>
-                      <small>{h3AudioStatus(status)}</small>
-                      {status?.ready && !status.h3Audio && (
+            <details>
+              <summary className="row">
+                <ChevronDown size={15} />
+                其他本机视频模型与加速设置 <small>可选</small>
+              </summary>
+              <div className="local-models">
+                {optionalWanModels.map(({ id, label }) => {
+                  const status = comfyVideoStatus(comfy, id)
+                  return (
+                    <section key={id} aria-label={label}>
+                      {modelHeading(label, '视频', status)}
+                      {id === wan14Model.id && comfy?.canStart14 && status?.engine !== 'sdcpp' ? (
+                        <>
+                          <small>已安装，可在本机 8000 端口启动，不影响原有服务。</small>
+                          <button type="button" className="btn" onClick={() => void run('comfyui', 'wan14')}>
+                            启动 14B 服务
+                          </button>
+                        </>
+                      ) : (
+                        status?.detail && <small>{status.detail}</small>
+                      )}
+                      {id === wanSoundModel.id && (
                         <small>
-                          请在同一 ComfyUI 服务中检查 LoadAudio、MiniMaxH3AddGuide 和 H3 音频 VAE。
+                          {status?.ready
+                            ? comfy?.videos?.[wanSoundModel.id]?.wanDeltas
+                              ? '语音与骨骼增量已就绪'
+                              : '原始权重可用，缺少独立增量。'
+                            : '需要 S2V、Wav2Vec2 与四步适配器。'}
+                          {!comfy?.videos?.[wanSoundModel.id]?.wanDeltas && <code>npm run comfy:s2v</code>}
                         </small>
                       )}
-                      {comfy?.canStartH3 && !status?.ready && (
-                        <button
-                          className="btn"
-                          type="button"
-                          disabled={!!busy}
-                          onClick={() => void run('comfyui', 'h3')}
-                        >
-                          启动 H3 服务
-                        </button>
-                      )}
-                    </>
-                  )}
-                  {id === wan14Model.id && connections && (
-                    <small>
-                      {comfy?.lightx2v?.ready ? (
-                        'LightX2V 4 步加速已就绪' +
-                        (comfy.lightx2v.engine === 'sdcpp'
-                          ? ' · C++'
-                          : comfy.lightx2v.port
-                            ? ' · 端口 ' + comfy.lightx2v.port
-                            : '')
-                      ) : comfy?.canStart14 || comfy?.canStart ? (
-                        '启动本机 14B 服务后将检测 LightX2V 4 步加速。'
-                      ) : (
+                      {id === wanSoundModel.id && comfy?.canStartSound && (
                         <>
-                          可选 4 步加速，安装后刷新状态。<code>npm run comfy:lightx2v</code>
+                          <small>为 16 GB 显卡预留 4.5 GB。请避免同时运行其他渲染。</small>
+                          <button
+                            className="btn"
+                            type="button"
+                            disabled={!!busy}
+                            onClick={() => void run('comfyui', 'sound')}
+                          >
+                            启动 S2V 优化服务
+                          </button>
                         </>
                       )}
-                    </small>
-                  )}
-                </section>
-              ))}
-            </div>
-            {(comfy?.canStart || comfy?.canStart14) && (
-              <button type="button" className="btn" onClick={() => void run('comfyui')}>
-                {busy === 'comfyui'
-                  ? '正在启动本机服务…'
-                  : comfy.canStart14
-                    ? '启动 14B 服务'
-                    : '启动本机 ComfyUI'}
-              </button>
-            )}
-            {connections &&
-              (missing5 || (missing14 && !comfy?.canStart14) || missingImages) &&
-              !comfy?.canStart && (
-                <small>
-                  已安装时先启动本机服务，再点「刷新状态」。首次安装可在 OneOnSet 组件或源码目录按需选择。
-                  {missingImages && (
-                    <>
-                      图片模型运行 <code>npm run comfy:images</code>。
-                    </>
-                  )}
-                  {missing5 && (
-                    <>
-                      默认视频模型 5B 运行 <code>npm run comfy:setup</code>。
-                    </>
-                  )}
-                  {missing14 && !comfy?.canStart14 && (
-                    <>
-                      可选视频模型 A14B 运行 <code>npm run comfy:14b</code>。
-                    </>
-                  )}
-                  {connections.desktop ? (
-                    <>
-                      随后执行 <code>npm run local:link</code> 并重启桌面版。
-                    </>
-                  ) : (
-                    <>
-                      随后执行 <code>npm run comfy:start</code>。
-                    </>
-                  )}
-                </small>
-              )}
+                      {id === wan14Model.id && (
+                        <small>仅图生视频，需指定首帧或用 FLUX.2 Klein 4B 合成。</small>
+                      )}
+                      {connections &&
+                        !status?.ready &&
+                        !comfy?.canStart &&
+                        (id === wanModel.id ? (
+                          <small>
+                            <code>npm run comfy:5b</code>
+                          </small>
+                        ) : (
+                          id === wan14Model.id &&
+                          !comfy?.canStart14 && (
+                            <small>
+                              <code>npm run comfy:14b</code>
+                            </small>
+                          )
+                        ))}
+                      {id === wan14Model.id && connections && (
+                        <small>
+                          {comfy?.lightx2v?.ready ? (
+                            'LightX2V 4 步加速已就绪' +
+                            (comfy.lightx2v.engine === 'sdcpp'
+                              ? ' · C++'
+                              : comfy.lightx2v.port
+                                ? ' · 端口 ' + comfy.lightx2v.port
+                                : '')
+                          ) : comfy?.canStart14 || comfy?.canStart ? (
+                            '启动本机 14B 服务后将检测 LightX2V 4 步加速。'
+                          ) : (
+                            <>
+                              可选 4 步加速，安装后刷新状态。<code>npm run comfy:lightx2v</code>
+                            </>
+                          )}
+                        </small>
+                      )}
+                    </section>
+                  )
+                })}
+              </div>
+              <div className="comfy-preferences">
+                <label>
+                  Wan 注意力
+                  <select
+                    aria-label="Wan 注意力"
+                    value={attention}
+                    onChange={(e) =>
+                      setPerformance({ ...performance, wanAttention: e.target.value as WanAttention })
+                    }
+                  >
+                    {Object.entries(wanAttentionOptions).map(([key, name]) => (
+                      <option key={key} value={key}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <small>
+                注意力保存后仅影响新提交的 Wan 5B / A14B。
+                {attention === 'auto' && '性能模式优先用 INT8，其余模式用原生注意力。'}
+                {attention === 'sol' && 'Sol 用于较长序列，短镜头可能回退原生。'}
+                {(attention === 'sol' ||
+                  attention === 'int8' ||
+                  (attention === 'auto' && profile === 'performance')) &&
+                  '缺少节点时用原生注意力。加速可能改变画面细节和动作。'}
+              </small>
+            </details>
           </section>
           <details>
             <summary className="row">

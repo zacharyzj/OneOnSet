@@ -41,6 +41,7 @@ import { buildPrompt, imagePrompt, parseResult, videoPrompt } from './skills.ts'
 import { hasBody, record } from './project.ts'
 import { previousMotion, continuityFrames, screenSpeech, wanInputs } from './wanSound.ts'
 import {
+  defaultVideoModel,
   h3Model,
   wanSoundModel,
   mediaAgent,
@@ -393,7 +394,7 @@ async function produce(
         agent.model = step.localModel
         if (!supportsLightX2V(agent)) delete agent.lightx2v
       }
-      const model = comfyVideoModels.find((m) => m.id === (agent.model || comfyVideoModels[0].id))
+      const model = comfyVideoModels.find((m) => m.id === (agent.model || defaultVideoModel.id))
       if (!model || !model.resolutions.includes(agent.resolution || '480p'))
         throw Error('本镜模型或分辨率不受支持，请检查分级设置。')
     }
@@ -668,7 +669,7 @@ async function produce(
           run = {
             id,
             seed,
-            model: agent.model || 'wan2.2-ti2v-5b',
+            model: agent.model || defaultVideoModel.id,
             resolution: agent.resolution || '480p',
             prompt,
             ratio: p.ratio,

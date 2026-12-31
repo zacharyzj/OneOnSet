@@ -88,7 +88,7 @@ export function hasSdWeights(id: SdModel, fast = false) {
   return paths.every(knownWeight)
 }
 
-export function sdCompatible(input: SdInput) {
+export function sdCompatible(input: SdInput): input is SdInput & { model: SdModel } {
   // sd-cli parses LoRA directives in prompts. Only the server may insert
   // the two known LightX2V files, never an arbitrary local path from a prompt.
   if (!input.prompt?.trim() || /[\0]|<\s*lora\s*:/i.test(input.prompt)) return false
@@ -106,7 +106,7 @@ export function sdCompatible(input: SdInput) {
   )
     return false
   if (input.model === wan14Model.id) return !!input.frame
-  return (!input.model || input.model === wanModel.id) && !input.lightx2v
+  return input.model === wanModel.id && !input.lightx2v
 }
 
 export function sdBudget(gpu: GPUInfo, profile: ComfyProfile) {
@@ -121,7 +121,7 @@ export function sdBudget(gpu: GPUInfo, profile: ComfyProfile) {
 export function sdPlan(input: SdInput, seed: number, budget: ReturnType<typeof sdBudget>) {
   if (!sdCompatible(input)) throw Error('此工作流需要 ComfyUI。')
   const image = 'refs' in input
-  const id = (input.model || wanModel.id) as SdModel
+  const id = input.model
   const large = id === wan14Model.id
   const fast = large && !image && !!input.lightx2v
   const klein = id === 'flux-2-klein-4b'

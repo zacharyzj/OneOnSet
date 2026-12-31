@@ -1,11 +1,11 @@
 import {
   acceptsMediaModel,
   comfyVideoModels,
+  defaultVideoModel,
   h3Model,
   wanSoundModel,
   geminiMediaModels,
   wan14Model,
-  wanModel,
 } from '../src/media.ts'
 import type { MediaKind } from '../src/types.ts'
 import { agyImageAvailable } from './agy-media.ts'
@@ -25,10 +25,27 @@ export type MediaRequest = {
   localRun?: unknown
 }
 
-// Older clients omitted provider and could only submit Gemini requests.
-// Never switch from an explicitly selected service to one with different billing.
-export function checkedMedia(kind: MediaKind, request: MediaRequest) {
-  const { provider = 'gemini', model = '', resolution = '' } = request
+// Only infer Gemini for a known or configured model from a legacy client.
+// A typo in a local model name must never send a frame to a cloud service.
+export function videoProvider({ provider, model }: MediaRequest, geminiVideoModel?: string) {
+  if (provider !== undefined) return provider
+  if (!model || comfyVideoModels.some((item) => item.id === model)) return 'comfyui'
+  if (
+    geminiMediaModels.video.some((item) => item.id === model) ||
+    model === (geminiVideoModel || process.env.GEMINI_VIDEO_MODEL)
+  )
+    return 'gemini'
+  throw Error('无法识别视频模型类型，请选择本机型号或明确指定 Gemini 服务。')
+}
+
+export function checkedMedia(kind: MediaKind, request: MediaRequest, geminiVideoModel?: string) {
+  const {
+    provider = kind === 'video' ? videoProvider(request, geminiVideoModel) : 'gemini',
+    model: requested = '',
+    resolution = '',
+  } = request
+  const model =
+    kind === 'video' && provider === 'comfyui' && requested === '' ? defaultVideoModel.id : requested
   if (request.localRun !== undefined && (kind !== 'video' || provider !== 'comfyui'))
     throw Error('本机视频任务仅适用于 ComfyUI。')
   if (
@@ -86,8 +103,8 @@ export function checkedMedia(kind: MediaKind, request: MediaRequest) {
         throw Error('请选择 Z-Image Turbo 或 FLUX.2 Klein 4B，图片尺寸随画幅确定。')
       return { provider, model: model || 'z-image-turbo', resolution: undefined } as const
     }
-    const selected = comfyVideoModels.find((item) => item.id === (model || wanModel.id))
-    if (!selected) throw Error('请选择 Wan 2.2 TI2V 5B、I2V A14B Q4_K_M、S2V 14B 或 MiniMax H3。')
+    const selected = comfyVideoModels.find((item) => item.id === model)
+    if (!selected) throw Error('请选择 MiniMax H3 或已安装的其他本机视频模型。')
     if (resolution && !selected.resolutions.includes(resolution)) {
       if (model === h3Model.id) throw Error('MiniMax H3 支持 480p、576p 或 720p。')
       throw Error(model === wanSoundModel.id ? '本机 S2V 当前支持 480p。' : '本机视频支持 480p 或 720p。')

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { h3Model, wanModel } from '../src/media.ts'
 
 async function studio(page: Page) {
   const state = {
@@ -18,8 +19,8 @@ async function studio(page: Page) {
         ready: true,
         canStart: false,
         port: 8188,
-        model: 'wan2.2-ti2v-5b',
-        detail: 'Wan 2.2 TI2V 5B 可用',
+        model: h3Model.id,
+        detail: 'MiniMax H3 可用',
         images: {
           'z-image-turbo': { ready: true, detail: 'Z-Image 可用', port: 8188 },
           'flux-2-klein-4b': { ready: true, detail: 'Klein 可用', port: 8000 },
@@ -32,11 +33,12 @@ async function studio(page: Page) {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/status') return route.fulfill({ json: { value: state } })
     if (path === '/api/start-comfy') {
+      expect(route.request().postDataJSON()).toEqual({ h3: true })
       Object.assign(state.media.comfyui, {
         ready: true,
-        port: 8188,
-        canStart: false,
-        detail: 'Wan 2.2 TI2V 5B 可用',
+        videos: { [h3Model.id]: { ready: true, port: 8191, detail: 'MiniMax H3 可用' } },
+        canStartH3: false,
+        detail: 'MiniMax H3 可用',
       })
       return route.fulfill({ json: { value: state.media.comfyui } })
     }
@@ -318,7 +320,7 @@ test('自定义图片 API 从生成设置手填网关，测试、保存、重载
   await expect(field('图片生成模型')).toHaveValue(settings.model)
   await expect(field('图片生成模型')).toBeDisabled()
   await expect(field('视频生成')).toHaveValue('comfyui')
-  await expect(field('视频生成模型')).toHaveValue('wan2.2-ti2v-5b')
+  await expect(field('视频生成模型')).toHaveValue(h3Model.id)
   await expect(field('视频生成分辨率')).toHaveValue('720p')
   await click('完成')
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(key)
@@ -417,7 +419,7 @@ test('A14B 独立检测并保存，5B 缺失时仍由 Klein 合成一张首帧�
   await page.reload()
   await page.getByRole('button', { name: '本地工作区' }).waitFor()
   await page.getByTitle('生成设置').click()
-  await expect(field('视频生成模型')).toHaveValue('wan2.2-ti2v-5b')
+  await expect(field('视频生成模型')).toHaveValue(h3Model.id)
   await field('图片生成').selectOption('codex')
   await field('视频生成模型').selectOption(model)
   await expect(page.getByRole('dialog')).toContainText('缺少 A14B 文件')
@@ -425,9 +427,10 @@ test('A14B 独立检测并保存，5B 缺失时仍由 Klein 合成一张首帧�
   await field('视频采样模式').selectOption('standard')
   await field('视频生成分辨率').selectOption('720p')
   await click('检查接入')
+  await page.locator('summary').filter({ hasText: '其他本机视频模型' }).click()
   const section = page.getByLabel('Wan 2.2 I2V A14B Q4_K_M', { exact: true })
   await expect(section).toContainText('本机视频待接入')
-  await expect(page.getByLabel('本机视频服务')).toContainText('本机视频已就绪')
+  await expect(page.getByLabel(wanModel.label)).toContainText('本机视频已就绪')
   await expect(page.getByLabel('本机 ComfyUI')).toContainText('npm run comfy:14b')
   Object.assign(large, { ready: true, detail: 'A14B 可用' })
   Object.assign(small, { ready: false, detail: '缺少 5B' })
@@ -435,7 +438,7 @@ test('A14B 独立检测并保存，5B 缺失时仍由 Klein 合成一张首帧�
   await click('刷新状态')
   await expect(section).toContainText('本机视频已就绪')
   await expect(section).toContainText('127.0.0.1:8000')
-  await expect(page.getByLabel('本机视频服务')).toContainText('本机视频待接入')
+  await expect(page.getByLabel(wanModel.label)).toContainText('本机视频待接入')
   await click('取消')
   await click('完成')
   await page.reload()
@@ -492,6 +495,7 @@ test('LightX2V 仅用于 A14B，缺权重时有提示，刷新及重启保留选
   await field('视频生成分辨率').selectOption('720p')
   await expect(mode).toHaveValue('lightx2v')
   await click('检查接入')
+  await page.locator('summary').filter({ hasText: '其他本机视频模型' }).click()
   fast.ready = true
   await click('刷新状态')
   await expect(page.getByRole('dialog', { name: '模型接入设置' })).toContainText('LightX2V 4 步加速已就绪')
@@ -546,7 +550,8 @@ test('已有 8188 的 5B 服务时可单独启动 8000 的 A14B，刷新后两�
   await page.getByTitle('生成设置').click()
   await field('视频生成模型').selectOption(model)
   await click('检查接入')
-  const smallService = page.getByLabel('本机视频服务')
+  await page.locator('summary').filter({ hasText: '其他本机视频模型' }).click()
+  const smallService = page.getByLabel(wanModel.label)
   const largeService = page.getByLabel('Wan 2.2 I2V A14B Q4_K_M', { exact: true })
   const start = page.getByRole('button', { name: '启动 14B 服务', exact: true })
   await expect(smallService).toContainText('本机视频已就绪')
@@ -564,7 +569,7 @@ test('已有 8188 的 5B 服务时可单独启动 8000 的 A14B，刷新后两�
   expect(calls).toHaveLength(0)
 })
 
-test('角色和场景在 Klein 合成专用首帧，Wan 优先使用已确认的画面', async ({ page }) => {
+test('角色和场景在 Klein 合成专用首帧，H3 优先使用已确认的画面', async ({ page }) => {
   const { field, click, create, calls } = await studio(page)
   await page.getByTitle('生成设置').click()
   await expect(field('视频生成')).toHaveValue('comfyui')
@@ -617,7 +622,7 @@ test('图片和视频分工独立切换，默认值和项目各自自动保存',
   await expect(image).toHaveValue('demo')
   await expect(imageModel).toBeDisabled()
   await expect(video).toHaveValue('comfyui')
-  await expect(field('视频生成模型')).toHaveValue('wan2.2-ti2v-5b')
+  await expect(field('视频生成模型')).toHaveValue(h3Model.id)
   await expect(field('视频生成分辨率')).toHaveValue('480p')
   await expect(video.locator('option[value=antigravity]')).toHaveCount(0)
   await expect(video.locator('option[value=codex]')).toHaveCount(0)
@@ -732,7 +737,7 @@ test('Codex 图片与本机视频分别保存，确认时区分账号额度和�
   await field('图片生成').selectOption('codex')
   await expect(field('图片生成模型')).toBeDisabled()
   await expect(field('视频生成')).toHaveValue('comfyui')
-  await expect(field('视频生成模型')).toHaveValue('wan2.2-ti2v-5b')
+  await expect(field('视频生成模型')).toHaveValue(h3Model.id)
   await expect(field('视频生成分辨率')).toHaveValue('480p')
   await field('视频生成分辨率').selectOption('720p')
   await page.reload()
@@ -772,7 +777,7 @@ test('Codex 图片与本机视频分别保存，确认时区分账号额度和�
   await click('生成第 1 集分镜')
   await click('编辑分镜')
   await click('生成视频')
-  await expect(dialog).toContainText('本机 ComfyUI')
+  await expect(dialog).toContainText(h3Model.label)
   await expect(dialog).toContainText('首帧')
   await expect(dialog).toContainText('480p')
   await expect(dialog).not.toContainText('可能消耗订阅额度')
@@ -789,7 +794,7 @@ test('Codex 图片与本机视频分别保存，确认时区分账号额度和�
   expect(calls[2]).toMatchObject({
     path: '/api/video',
     provider: 'comfyui',
-    model: 'wan2.2-ti2v-5b',
+    model: h3Model.id,
     resolution: '480p',
     refs: [{ type: 'image', data: expect.stringMatching(/^data:image\/png;base64,/) }],
   })
@@ -887,18 +892,18 @@ test('ComfyUI 失联时保留设置、阻止提交，刷新接入状态后可以
   await expect(field('视频生成')).toHaveValue('comfyui')
   await expect(page.getByRole('dialog')).toContainText('本机缺少视频模型')
   await click('检查接入')
-  const service = page.getByLabel('本机视频服务')
+  const service = page.getByLabel(h3Model.label)
   await expect(service).toContainText('本机视频待接入')
   await expect(service).toContainText('本机缺少视频模型')
   state.media.comfyui.ready = true
-  state.media.comfyui.detail = 'Wan 2.2 TI2V 5B 可用'
+  state.media.comfyui.detail = 'MiniMax H3 可用'
   await click('刷新状态')
   await expect(service).toContainText('本机视频已就绪')
   await expect(service).toContainText('127.0.0.1:8188')
   await click('取消')
   await click('完成')
   await click('生成视频')
-  await expect(page.getByRole('dialog', { name: '确认生成视频' })).toContainText('本机 ComfyUI')
+  await expect(page.getByRole('dialog', { name: '确认生成视频' })).toContainText(h3Model.label)
   await expect(page.getByRole('dialog')).toContainText('首帧')
   expect(calls).toHaveLength(0)
   await click('确认生成')
@@ -911,9 +916,12 @@ test('ComfyUI 失联时保留设置、阻止提交，刷新接入状态后可以
 test('Wan 确认页按实际服务能力显示后端回退，不会在确认前生成', async ({ page }) => {
   const { state, click, create, calls } = await studio(page)
   Object.assign(state, { wanAttention: 'int8' })
-  Object.assign(state.media.comfyui, { attention: { int8: false, sol: false } })
+  Object.assign(state.media.comfyui, { model: wanModel.id, attention: { int8: false, sol: false } })
   await page.reload()
   await create()
+  await click('助手分工')
+  await page.getByLabel('视频生成模型').selectOption(wanModel.id)
+  await click('完成')
   await click('分析剧本')
   await click('确认形式')
   await click('制作分镜')
@@ -925,32 +933,34 @@ test('Wan 确认页按实际服务能力显示后端回退，不会在确认前�
   expect(calls).toHaveLength(0)
 })
 
-test('检测到便携版时可在模型接入中启动 ComfyUI，不会自动生成视频', async ({ page }) => {
+test('只安装 H3 时可在模型接入中启动独立服务，不会自动生成视频', async ({ page }) => {
   const { state, field, click, calls } = await studio(page)
-  Object.assign(state.media.comfyui, { ready: false, port: 0, canStart: true, detail: '待启动' })
+  Object.assign(state.media.comfyui, { ready: false, port: 0, canStartH3: true, detail: '待启动' })
   await page.reload()
   await page.getByRole('button', { name: '本地工作区' }).waitFor()
   await page.getByTitle('生成设置').click()
   await expect(field('视频生成')).toHaveValue('comfyui')
   await expect(field('视频生成').locator('option:checked')).toContainText('待接入')
-  await expect(field('视频生成模型')).toHaveValue('wan2.2-ti2v-5b')
+  await expect(field('视频生成模型')).toHaveValue(h3Model.id)
   await expect(field('视频生成分辨率')).toHaveValue('480p')
   await click('检查接入')
   const service = page.getByLabel('本机 ComfyUI')
   await expect(service).toContainText('待启动')
-  await click('启动本机 ComfyUI')
+  await expect(service.getByLabel('Wan 注意力')).not.toBeVisible()
+  await expect(service.getByLabel(wanModel.label)).not.toBeVisible()
+  await click('启动 H3 服务')
   await expect(service).toContainText('本机视频已就绪')
-  await expect(service).toContainText('127.0.0.1:8188')
-  await expect(service).not.toContainText('启动本机 ComfyUI')
+  await expect(service.getByLabel(h3Model.label)).toContainText('127.0.0.1:8191')
+  await expect(service).not.toContainText('启动 H3 服务')
   await click('取消')
   await expect(field('视频生成')).toHaveValue('comfyui')
-  await expect(page.getByRole('dialog')).toContainText('本机渲染')
+  await expect(page.getByRole('dialog')).toContainText(h3Model.label)
   expect(calls).toHaveLength(0)
 })
 
 test('批量确认页可先启动本机服务，缺 Klein 时允许用指定首帧单独生成', async ({ page }) => {
   const { state, click, create, calls } = await studio(page)
-  Object.assign(state.media.comfyui, { ready: false, canStart: true, port: 0 })
+  Object.assign(state.media.comfyui, { ready: false, canStartH3: true, port: 0 })
   state.media.comfyui.images['flux-2-klein-4b'].ready = false
   await page.reload()
   await create()
@@ -961,7 +971,7 @@ test('批量确认页可先启动本机服务，缺 Klein 时允许用指定首�
   await click('编辑分镜')
   await click('批量生成视频')
   const dialog = page.getByRole('dialog', { name: '确认生成视频' })
-  await click('启动本机 ComfyUI')
+  await click('启动 H3 服务')
   await expect(dialog).toContainText('FLUX.2 Klein 4B 未就绪')
   await expect(dialog.getByRole('button', { name: '确认生成' })).toHaveCount(0)
   expect(calls).toHaveLength(0)
@@ -985,6 +995,51 @@ test('批量确认页可先启动本机服务，缺 Klein 时允许用指定首�
   await click('确认生成')
   await expect(page.getByText('模拟服务停止生成')).toBeVisible()
   expect(calls.map((c) => c.path)).toEqual(['/api/video'])
+  expect(calls[0].model).toBe(h3Model.id)
+})
+
+test('批量生成先启动 H3，缺首帧时可继续启动独立图片服务，无需 Wan', async ({ page }) => {
+  const { state, click, create, calls } = await studio(page)
+  const comfy = state.media.comfyui
+  const h3 = { ready: false, detail: '待启动', port: 8191 }
+  const klein = comfy.images['flux-2-klein-4b']
+  Object.assign(comfy, {
+    ready: false,
+    canStartH3: true,
+    canStart: true,
+    port: 0,
+    videos: { [h3Model.id]: h3 },
+  })
+  klein.ready = false
+  const starts: unknown[] = []
+  await page.route('**/api/start-comfy', async (route) => {
+    starts.push(route.request().postDataJSON())
+    if (starts.length === 1) {
+      Object.assign(h3, { ready: true, detail: 'H3 可用' })
+      Object.assign(comfy, { ready: true, canStartH3: false })
+    } else {
+      Object.assign(klein, { ready: true, port: 8188 })
+      Object.assign(comfy, { canStart: false, port: 8188 })
+    }
+    await route.fulfill({ json: { value: comfy } })
+  })
+  await page.reload()
+  await create()
+  await click('分析剧本')
+  await click('确认形式')
+  await click('制作分镜')
+  await click('生成第 1 集分镜')
+  await click('编辑分镜')
+  await click('批量生成视频')
+  const dialog = page.getByRole('dialog', { name: '确认生成视频' })
+  await click('启动 H3 服务')
+  await click('启动本机 ComfyUI')
+  await expect(dialog.getByRole('button', { name: '确认生成', exact: true })).toBeEnabled()
+  expect(starts).toEqual([{ h3: true }, {}])
+  expect(calls).toHaveLength(0)
+  await click('确认生成')
+  await expect(page.getByText('模拟服务停止生成')).toBeVisible()
+  expect(calls.map((c) => c.model)).toEqual(['flux-2-klein-4b', h3Model.id])
 })
 
 test('已有超长镜头时，单镜与批量生成都在提交给 ComfyUI 前提示调整', async ({ page }) => {

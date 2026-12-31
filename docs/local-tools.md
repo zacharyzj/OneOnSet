@@ -32,7 +32,8 @@
 | 需要的功能     | 命令                   | 安装内容                                |
 | -------------- | ---------------------- | --------------------------------------- |
 | 图片与分镜首帧 | `npm run comfy:images` | ComfyUI、Z-Image Turbo、FLUX.2 Klein 4B |
-| 本机视频       | `npm run comfy:setup`  | ComfyUI、Wan 2.2 TI2V 5B                |
+| 默认本机视频    | `npm run comfy:setup`  | 检查 Comfy Desktop 中的 MiniMax H3 INT8 Turbo，不下载模型 |
+| 可选的旧版视频  | `npm run comfy:5b`     | 便携版 ComfyUI、Wan 2.2 TI2V 5B          |
 | 本机语音与骨骼 | `npm run comfy:s2v` | Wan 2.2 S2V 14B、Wav2Vec2、四步适配器和两份权重增量 |
 | 本机图生视频   | `npm run comfy:14b`    | ComfyUI、Wan 2.2 I2V A14B Q4_K_M、GGUF 加载器 |
 | A14B 加速      | `npm run comfy:lightx2v` | 含上述 A14B 组件及高、低噪声两份 LightX2V LoRA |
@@ -50,7 +51,7 @@
 | 本机 C++ 引擎 | `npm run local:sdcpp` | 安装固定版本的 stable-diffusion.cpp 和 CUDA 运行库，复用现有模型 |
 | 多人视频修脸   | `npm run local:keep` | KEEP 和 YuNet，默认关闭，限非商业用途 |
 
-图片和 Wan 视频共用便携版 ComfyUI。已有本机服务且模型齐全时，可启动原服务，再到「模型接入」刷新状态。图片与 Wan 使用本机 8188 或 8000 端口，H3 还可使用专用端口 8191。工具包不下载 H3 权重。
+默认使用 MiniMax H3。已有首帧时，H3 只需运行一套包含 H3 节点与权重的本机服务，可使用专用端口 8191。可用 `npm run local:link` 单独登记 H3，在桌面版「模型接入」点击「启动 H3 服务」。自行启动服务的用户可直接刷新状态。需要本机生图时再安装图片组件。Wan 各型号按需安装，使用 8188 或 8000 端口。
 
 ### 批量制作与引擎选择
 

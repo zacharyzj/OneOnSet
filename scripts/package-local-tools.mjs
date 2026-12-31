@@ -19,6 +19,7 @@ const zip = folder + '.zip'
 const scripts = {}
 for (const name of [
   'comfy:setup',
+  'comfy:5b',
   'comfy:14b',
   'comfy:lightx2v',
   'comfy:s2v',
@@ -43,6 +44,7 @@ const files = new Map([['package.json', Buffer.from(JSON.stringify(manifest, nul
 const notes = `docs/releases/v${version}.md`
 for (const name of [
   'scripts/setup-comfy.mjs',
+  'scripts/h3-profile.ts',
   'scripts/comfy-gguf.mjs',
   'scripts/wan-s2v-weights.mjs',
   'scripts/comfy-image-files.mjs',

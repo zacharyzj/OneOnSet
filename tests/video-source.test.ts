@@ -7,7 +7,7 @@ import { emptyEpisode } from '../src/project.ts'
 import { isPreview, markLegacyPreviews } from '../src/videoSource.ts'
 import type { Shot } from '../src/types.ts'
 
-test('新建项目默认选择本机 Wan，旧偏好只迁移离线视频，新版显式预演重启后仍生效', (t) => {
+test('新建项目默认选择 MiniMax H3，升级首页的常规和精品设置，后续显式选择仍生效', (t) => {
   const data = new Map<string, string>()
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', {
@@ -22,7 +22,7 @@ test('新建项目默认选择本机 Wan，旧偏好只迁移离线视频，新�
     else Reflect.deleteProperty(globalThis, 'localStorage')
   })
   const local = defaultVideoAgent()
-  assert.deepEqual(local, { provider: 'comfyui', model: 'wan2.2-ti2v-5b', resolution: '480p' })
+  assert.deepEqual(local, { provider: 'comfyui', model: 'minimax-h3-i2v-int8', resolution: '480p' })
   assert.equal(mediaReady(local, 'video'), false)
   assert.deepEqual(loadAgentDefaults().mediaAgents, { image: { provider: 'demo' }, video: local })
   const legacy = {
@@ -37,6 +37,18 @@ test('新建项目默认选择本机 Wan，旧偏好只迁移离线视频，新�
   migrated.mediaAgents.video = { provider: 'demo' }
   saveAgentDefaults(migrated)
   assert.deepEqual(loadAgentDefaults().mediaAgents, migrated.mediaAgents)
+  const wan = { provider: 'comfyui', model: 'wan2.2-ti2v-5b', resolution: '480p' } as const
+  const premiumVideo = { ...wan, model: 'wan2.2-i2v-a14b-q4-k-m', resolution: '720p', lightx2v: true }
+  const mediaAgents = { ...migrated.mediaAgents, video: wan, premiumVideo }
+  data.set('muxu.agent-defaults.v2', JSON.stringify({ mediaAgents }))
+  assert.deepEqual(loadAgentDefaults().mediaAgents, {
+    image: migrated.mediaAgents.image,
+    video: local,
+    premiumVideo: { ...local, resolution: '720p' },
+  })
+  assert.deepEqual(restoredMediaAgents({ mediaAgents }, 2), mediaAgents)
+  saveAgentDefaults({ ...migrated, mediaAgents })
+  assert.deepEqual(loadAgentDefaults().mediaAgents, mediaAgents)
   data.set('muxu.agent-defaults.v2', '{')
   assert.deepEqual(loadAgentDefaults().mediaAgents.video, local)
 })

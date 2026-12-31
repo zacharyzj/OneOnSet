@@ -2,20 +2,26 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { comfySmoke, comfyStatus } from '../server/comfy.ts'
-import { wan14Model, wanModel } from '../src/media.ts'
+import { h3Model, wan14Model, wanModel } from '../src/media.ts'
 import { comfyVideoTimeout } from '../src/timeouts.ts'
 import { createCanvas } from '@napi-rs/canvas'
 
 const dir = fileURLToPath(new URL('../.local/', import.meta.url))
 await mkdir(dir, { recursive: true })
-const choice = process.argv[2] ?? '5b'
-if (!['5b', '14b', 'lightx2v'].includes(choice)) throw Error('请指定测试模型 5b、14b 或 lightx2v。')
+const choice = process.argv[2] ?? 'h3'
+const targets = {
+  h3: [h3Model, 'h3-smoke.mp4'],
+  '5b': [wanModel, 'wan-smoke.mp4'],
+  '14b': [wan14Model, 'wan14-smoke.mp4'],
+  lightx2v: [wan14Model, 'wan14-lightx2v-smoke.mp4'],
+}
+if (!Object.hasOwn(targets, choice)) throw Error('请指定测试模型 h3、5b、14b 或 lightx2v。')
+const [model, output] = targets[choice]
 const fast = choice === 'lightx2v'
-const model = choice === '5b' ? wanModel : wan14Model
 const status = await comfyStatus()
 const state = fast ? status.lightx2v : status.videos[model.id]
 console.log(state.detail)
-if (!state.ready) throw Error('请先启动本机 ComfyUI 并检查模型文件。')
+if (!state.ready) throw Error('请先启动 ' + model.label + ' 服务并检查模型文件。')
 const canvas = createCanvas(256, 160)
 const c = canvas.getContext('2d')
 c.fillStyle = '#fcfaf4'
@@ -33,9 +39,6 @@ const result = await comfySmoke(
   model.id,
   fast,
 )
-const path = join(
-  dir,
-  fast ? 'wan14-lightx2v-smoke.mp4' : choice === '14b' ? 'wan14-smoke.mp4' : 'wan-smoke.mp4',
-)
+const path = join(dir, output)
 await writeFile(path, result)
 console.log('本机生成成功', path, result.length, 'bytes')

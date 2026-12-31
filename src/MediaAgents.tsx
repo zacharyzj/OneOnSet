@@ -7,6 +7,7 @@ import {
   customVideoLabel,
   defaultComfyImage,
   defaultVideoAgent,
+  defaultVideoModel,
   h3Inputs,
   h3AudioStatus,
   h3Model,
@@ -14,7 +15,6 @@ import {
   mediaReady,
   wanSoundModel,
   wan14Model,
-  wanModel,
 } from './media.ts'
 import { labels } from './project.ts'
 import type { MediaAgent, MediaAgents as Settings, MediaKind, MediaProvider } from './types.ts'
@@ -60,7 +60,7 @@ function MediaRow({
   const models = service?.models ?? []
   const model = custom
     ? models[0]?.id || ''
-    : agent.model || (localImage ? defaultComfyImage : localVideo ? wanModel.id : '')
+    : agent.model || (localImage ? defaultComfyImage : localVideo ? defaultVideoModel.id : '')
   const resolution = custom ? models[0]?.resolutions[0] || '' : agent.resolution || (localVideo ? '480p' : '')
   const i2v = localVideo && model === wan14Model.id
   const h3 = localVideo && model === h3Model.id

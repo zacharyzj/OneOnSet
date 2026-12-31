@@ -194,8 +194,8 @@ export async function alternative(
 ) {
   signal.throwIfAborted()
   if (!pref?.localEngine) return
-  const id = (input.model || wanModel.id) as SdModel
-  const label = Object.hasOwn(sdLabels, id) ? sdLabels[id] : '专用工作流'
+  const compatible = sdCompatible(input)
+  const label = compatible ? sdLabels[input.model] : '专用工作流'
   const fallback = async (reason: string) => {
     await gpuResident.release()
     signal.throwIfAborted()
@@ -204,7 +204,8 @@ export async function alternative(
     return undefined
   }
   if (pref.localEngine === 'comfy' || (pref.localEngine === 'auto' && comfy)) return fallback('')
-  if (!sdCompatible(input)) return fallback(pref.localEngine === 'sdcpp' ? '当前条件需要 ComfyUI。' : '')
+  if (!compatible) return fallback(pref.localEngine === 'sdcpp' ? '当前条件需要 ComfyUI。' : '')
+  const id = input.model
   if (!hasSdWeights(id, 'lightx2v' in input && !!input.lightx2v) || !(await sdInstalled()))
     return fallback(pref.localEngine === 'sdcpp' ? unavailable : '')
   signal.throwIfAborted()

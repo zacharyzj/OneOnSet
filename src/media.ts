@@ -52,23 +52,27 @@ export function h3EndIssue(status: ComfyModelStatus | undefined, audio = false) 
   if (audio && !status.h3LastAudio) return '指定尾帧和配音引导需要同一个 H3 服务同时支持。请关闭其中一项。'
 }
 export function h3AudioStatus(status?: ComfyModelStatus) {
-  if (!status?.ready) return '启动 H3 后检测配音引导。'
-  return status.h3Audio
-    ? '配音引导已就绪，可在确认生成视频时切换。'
-    : '当前服务未检测到 H3 配音引导，仍可使用首帧和文字生成。'
+  if (!status?.ready) return '启动 H3 后检测原生对白和配音引导。'
+  const native = status.h3Native ? '原生对白已就绪' : '未检测到 H3 原生对白'
+  const guide = status.h3Audio ? '配音引导已就绪' : '未检测到 H3 配音引导'
+  return native + '，' + guide + '。'
 }
-export const comfyVideoModels = [wanModel, wan14Model, wanSoundModel, h3Model]
+export const defaultVideoModel = h3Model
+export const optionalWanModels = [wanModel, wan14Model, wanSoundModel]
+export const comfyVideoModels = [defaultVideoModel, ...optionalWanModels]
 
 export function wanLabel(id?: string) {
-  if (!id) return wanModel.label
+  if (!id) return defaultVideoModel.label
   return comfyVideoModels.find((m) => m.id === id)?.label ?? id
 }
 
-// Older services expose the 5B status at the top level. It says nothing about A14B.
+// A legacy service without a model identifier reported only 5B at the top level.
+// Never use that status to enable H3, or borrow readiness from a different model.
 export function comfyVideoStatus(comfy?: ComfyStatus, id?: string): ComfyModelStatus | undefined {
-  const model = comfyVideoModels.find((m) => m.id === (id || wanModel.id))
+  const model = comfyVideoModels.find((m) => m.id === (id || defaultVideoModel.id))
   if (!model) return
-  return comfy?.videos?.[model.id] ?? (model.id === wanModel.id ? comfy : undefined)
+  if (comfy?.videos) return comfy.videos[model.id]
+  if ((comfy?.model || wanModel.id) === model.id) return comfy
 }
 
 export function comfyVideoIssue(comfy?: ComfyStatus, id?: string, lightx2v = false) {
@@ -78,7 +82,8 @@ export function comfyVideoIssue(comfy?: ComfyStatus, id?: string, lightx2v = fal
   if (status?.ready) return '此分辨率当前不可用，请重新选择。'
   if (id === wan14Model.id && comfy?.canStart14)
     return '已安装 A14B，当前服务还未加载。可单独启动 14B 服务，原有服务会继续运行。'
-  if (id === h3Model.id && comfy?.canStartH3) return '已安装 MiniMax H3，请启动本机 H3 服务。'
+  if ((id || defaultVideoModel.id) === h3Model.id && comfy?.canStartH3)
+    return '已安装 MiniMax H3，请启动本机 H3 服务。'
   return status?.detail || wanLabel(id) + ' 未就绪，请检查本机服务和模型文件，再刷新状态。'
 }
 
@@ -97,8 +102,12 @@ export function samplingLabel(fast: boolean) {
   return fast ? 'LightX2V 加速 · 4 步' : '标准 · 20 步'
 }
 
-export function defaultVideoAgent(): MediaAgent {
-  return { provider: 'comfyui', model: wanModel.id, resolution: '480p' }
+export function defaultVideoAgent(resolution?: string): MediaAgent {
+  return {
+    provider: 'comfyui',
+    model: defaultVideoModel.id,
+    resolution: resolution && defaultVideoModel.resolutions.includes(resolution) ? resolution : '480p',
+  }
 }
 
 // Only persisted projects need migration. Keep the legacy shared Gemini setting and
@@ -122,13 +131,8 @@ function restoreBaseAgents(p: Pick<Project, 'media' | 'mediaAgents'>, version?: 
         : mediaAgent(p, 'image')
   const video = p.mediaAgents?.video ?? (p.media === 'gemini' ? { provider: 'gemini' } : undefined)
   if (video?.provider === 'customVideo') return { image, video: { provider: 'customVideo' } }
-  if (video && (supportsLightX2V(video) || (video.provider === 'comfyui' && video.model === h3Model.id)))
-    return { image, video: mediaAgent(p, 'video') }
-  if (
-    video?.provider === 'gemini' ||
-    video?.provider === 'comfyui' ||
-    (video?.provider === 'demo' && (version ?? 1) >= 2)
-  )
+  if (video?.provider === 'comfyui') return { image, video: mediaAgent(p, 'video') }
+  if (video?.provider === 'gemini' || (video?.provider === 'demo' && (version ?? 1) >= 2))
     return { image, video }
   return { image, video: defaultVideoAgent() }
 }
@@ -187,6 +191,7 @@ function cleanMediaAgent(agent: MediaAgent, kind: MediaKind): MediaAgent {
   if (provider === 'custom' || provider === 'customVideo') return { provider }
   if (provider === 'comfyui' && kind === 'image')
     return { provider, model: model || defaultComfyImage, resolution }
+  if (provider === 'comfyui' && !model) return defaultVideoAgent(resolution)
   return { provider, model, resolution, ...wanAcceleration(agent, kind) }
 }
 
@@ -271,7 +276,7 @@ export function mediaReady(agent: MediaAgent, kind: MediaKind, connections?: Con
     return !agent.resolution && !!choice.models.find((m) => m.id === id)?.status?.ready
   }
   if (agent.provider === 'comfyui') {
-    const model = choice.models.find((m) => m.id === (agent.model || wanModel.id))
+    const model = choice.models.find((m) => m.id === (agent.model || defaultVideoModel.id))
     if (wanAcceleration(agent, kind).lightx2v && !connections?.media?.comfyui?.lightx2v?.ready) return false
     return !!model?.status?.ready && (!agent.resolution || model.resolutions.includes(agent.resolution))
   }
@@ -302,7 +307,7 @@ export function mediaSummary(agent: MediaAgent, kind: MediaKind, connections?: C
       option.label,
       wanLabel(agent.model),
       agent.resolution || '480p',
-      agent.model === h3Model.id ? '8 步 · 24 fps' : '',
+      (agent.model || defaultVideoModel.id) === h3Model.id ? '8 步 · 24 fps' : '',
       supportsLightX2V(agent) ? samplingLabel(agent.lightx2v !== false) : '',
     ]
       .filter(Boolean)

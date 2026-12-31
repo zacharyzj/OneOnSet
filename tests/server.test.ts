@@ -93,6 +93,8 @@ test('loopback service boundaries', { timeout: 20_000 }, async (t) => {
     assert.equal(initial.media.antigravityImage, false)
     assert.equal(initial.media.codexImage, false)
     assert.equal(typeof initial.media.comfyui.ready, 'boolean')
+    assert.equal(initial.media.comfyui.ready, initial.media.comfyui.videos['minimax-h3-i2v-int8'].ready)
+    assert.match(initial.media.comfyui.detail, /MiniMax H3/)
     assert.ok(initial.catalog.codex.length > 0)
     assert.ok(initial.catalog.harness[0].efforts.includes('off'))
     assert.ok(initial.catalog.gemini[0].efforts.includes('high'))
@@ -136,6 +138,11 @@ test('loopback service boundaries', { timeout: 20_000 }, async (t) => {
   })
 
   await t.test('invalid input never reaches a model or echoes request secrets', async () => {
+    for (const video of [{}, { provider: 'comfyui' }, { model: 'minimax-h3-i2v-int8' }]) {
+      const missingFrame = await send('/api/video', { prompt: '分镜', ratio: '9:16', seconds: 3, ...video })
+      assert.equal(missingFrame.code, 400)
+      assert.match(JSON.parse(missingFrame.text).error, /MiniMax H3.*首帧/)
+    }
     const cases: [string, unknown][] = [
       ['/api/config', '{"geminiKey":"private-key",}'],
       ['/api/config', { textTimeoutMinutes: 1 }],

@@ -5,13 +5,14 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
 import { h3Model, wanModel } from '../src/media.ts'
-import { sizes, wanOutput } from './comfy-workflow.ts'
+import { sizes } from '../src/videoDimensions.ts'
+import { videoOutput } from './video-graph.ts'
 import { h3AudioVae, h3Files, h3Nodes, h3Workflow } from './h3-workflow.ts'
 
 const home = mkdtempSync(join(process.cwd(), '.muxu-h3-test-'))
 after(() => rmSync(home, { recursive: true, force: true }))
 process.env.MUXU_STUDIO_HOME = home
-const { comfyVideo, comfyStatus, localVideoStatus } = await import('./comfy.ts')
+const { comfySmoke, comfyVideo, comfyStatus, localVideoStatus } = await import('./comfy.ts')
 const { h3Args } = await import('./h3-service.ts')
 const { generateVideo } = await import('./providers.ts')
 const signal = new AbortController().signal
@@ -55,8 +56,8 @@ test('H3 所有画幅按 32 像素网格居中裁首帧并还原 480p，3/4/5 �
       assert.equal(graph['121'].inputs.lora_name, h3Files.turbo)
       assert.equal(graph['13'].inputs.type, 'minimax')
       assert.equal(graph['15'].inputs.noise_seed, sample.seed)
-      assert.equal(graph[wanOutput].inputs.filename_prefix, sample.prefix)
-      assert.equal(graph[wanOutput].inputs['format.codec'], 'h264')
+      assert.equal(graph[videoOutput].inputs.filename_prefix, sample.prefix)
+      assert.equal(graph[videoOutput].inputs['format.codec'], 'h264')
     }
   }
   for (const input of [
@@ -183,7 +184,7 @@ function mock(t: TestContext) {
           [job]: {
             status: { completed: true },
             outputs: {
-              [wanOutput]: {
+              [videoOutput]: {
                 images: [{ type: 'output', subfolder: 'muxu', filename: token + '_00001_.mp4' }],
               },
             },
@@ -197,6 +198,54 @@ function mock(t: TestContext) {
   })
   return state
 }
+
+test('只有 H3 独立服务时，默认视频、首尾帧与配音、回执和测试渲染都不依赖 Wan', async (t) => {
+  const ctx = mock(t)
+  delete ctx.services['8188']
+  delete ctx.services['8000']
+  ctx.services['8191'] = guided()
+  ctx.services['8191'].MiniMaxH3ImageToVideo.input.optional!.last_frame = ['IMAGE', {}]
+  const status = await comfyStatus()
+  assert.equal(status.ready, true)
+  assert.equal(status.model, h3Model.id)
+  assert.match(status.detail, /MiniMax H3/)
+  assert.equal(status.port, undefined)
+  assert.equal(status.videos?.[h3Model.id]?.port, 8191)
+  assert.equal(status.videos?.[wanModel.id]?.ready, false)
+  const refs = ['首帧', '尾帧'].map((name) => ({
+    type: 'image' as const,
+    name,
+    data: 'data:image/png;base64,' + frame.data,
+  }))
+  const localRun = { id: randomUUID(), seed: 54 }
+  const h3Speech = silentWav().toString('base64')
+  const request = { h3End: true, h3Speech, localRun }
+  const result = await generateVideo(
+    shot.prompt,
+    refs,
+    shot.ratio,
+    shot.seconds,
+    { localEngine: 'sdcpp' },
+    signal,
+    request,
+  )
+  assert.equal(result, 'data:video/mp4;base64,' + mp4.toString('base64'))
+  assert.equal(ctx.graphs[0]['104'].class_type, 'MiniMaxH3ImageToVideo')
+  assert.ok(ctx.graphs[0]['104'].inputs.last_frame)
+  assert.equal(ctx.graphs[0]['127'].class_type, 'MiniMaxH3AddGuide')
+  const receipt = await localVideoStatus({ id: localRun.id })
+  if (receipt.state !== 'done') throw Error('missing receipt')
+  assert.equal(receipt.recipe.model, h3Model.id)
+  const same = { ...shot, model: undefined, h3Speech, localRun, endFrame: frame }
+  assert.equal(await comfyVideo(same, signal), result)
+  assert.equal(await comfyVideo({ ...same, model: h3Model.id }, signal), result)
+  assert.equal(ctx.graphs.length, 1)
+  assert.deepEqual(await comfySmoke(signal, frame), mp4)
+  assert.equal(ctx.graphs[1]['104'].class_type, 'MiniMaxH3ImageToVideo')
+  assert.ok(ctx.graphs.every((g) => !/wan2|wanimage/i.test(JSON.stringify(g))))
+  assert.ok(ctx.calls.every((url) => url.port === '8191' || url.pathname === '/system_stats'))
+})
+
 test('H3 优先独立实例，断联后按提交编号找回原片及实际工作流，不向 8188 发送图片或任务', async (t) => {
   const ctx = mock(t)
   const localRun = { id: randomUUID(), seed: 8675309 }
@@ -550,12 +599,7 @@ test('H3 原生对白只解码联合采样结果，按交付帧数裁声，禁�
   const ctx = mock(t)
   const refs = [{ type: 'image' as const, name: '首图', data: 'data:image/png;base64,' + frame.data }]
   const invoke = (options = {}) =>
-    generateVideo(shot.prompt, refs, shot.ratio, shot.seconds, {}, signal, {
-      provider: 'comfyui',
-      model: h3Model.id,
-      h3Native: true,
-      ...options,
-    })
+    generateVideo(shot.prompt, refs, shot.ratio, shot.seconds, {}, signal, { h3Native: true, ...options })
   await assert.rejects(invoke({ h3Speech: 'bad' }), /不能同时/)
   await assert.rejects(invoke({ provider: 'gemini' }), /原生对白/)
   await assert.rejects(invoke({ model: wanModel.id }), /原生对白/)

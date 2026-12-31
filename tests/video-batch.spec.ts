@@ -6,7 +6,7 @@ const script = [
   `第 1 集 离岸\n场1-1 日 外 码头\n出场人物：林晚（雨衣）\n△ ${actions[0]}\n△ ${actions[1]}`,
   `第 2 集 登船\n场2-1 日 内 船舱\n出场人物：林晚（雨衣）\n△ ${actions[2]}\n△ ${actions[3]}`,
 ]
-const wan = { provider: 'comfyui', model: 'wan2.2-ti2v-5b', resolution: '480p' }
+const h3 = { provider: 'comfyui', model: 'minimax-h3-i2v-int8', resolution: '480p' }
 const klein = { provider: 'comfyui', model: 'flux-2-klein-4b' }
 type Render = { path: string; prompt: string; refs: { data: string }[] }
 
@@ -18,9 +18,9 @@ async function project(page: Page, episodes: number) {
     media: {
       comfyui: {
         ready: true,
-        detail: 'Wan 可用',
+        detail: 'H3 可用',
         port: 8188,
-        model: wan.model,
+        model: h3.model,
         images: { [klein.model]: { ready: true, port: 8188, detail: 'Klein 可用' } },
       },
     },
@@ -94,7 +94,7 @@ async function project(page: Page, episodes: number) {
   }
 }
 
-test('Wan 按镜头、按集、全部生成只补空缺，每镜用 Klein 合成独立首帧', async ({ page }) => {
+test('H3 按镜头、按集、全部生成只补空缺，每镜用 Klein 合成独立首帧', async ({ page }) => {
   const { calls, frames, videos, click, dialog, confirm, strip, player } = await project(page, 2)
   await strip.nth(1).click()
   await click('批量生成视频')
@@ -131,7 +131,7 @@ test('Wan 按镜头、按集、全部生成只补空缺，每镜用 Klein 合成
     expect(first).toMatchObject({ path: '/api/image', ...klein })
     expect(first.prompt).toContain(action)
     expect(first.refs).toHaveLength(2)
-    expect(clip).toMatchObject({ path: '/api/video', ...wan, refs: [{ type: 'image', data: frames[i] }] })
+    expect(clip).toMatchObject({ path: '/api/video', ...h3, refs: [{ type: 'image', data: frames[i] }] })
     expect(clip.prompt).toContain(action)
   }
 })
@@ -296,7 +296,7 @@ test('跨集失败后重启，从任务中心核对原批次，只提交未完�
   expect(videos()[4].prompt).toContain(actions[3])
 })
 
-test('停止一集的首个 Wan 请求后不启动后续镜头，重试复用已完成的首帧', async ({ page }) => {
+test('停止一集的首个 H3 请求后不启动后续镜头，重试复用已完成的首帧', async ({ page }) => {
   const { calls, click, confirm, videos } = await project(page, 1)
   let release!: () => void
   const pending = new Promise<void>((resolve) => {
@@ -327,7 +327,7 @@ test('停止一集的首个 Wan 请求后不启动后续镜头，重试复用已
   expect(calls.map((call) => call.path)).toEqual(['/api/image', '/api/video', '/api/image', '/api/video'])
 })
 
-test('旧离线项目重开后默认使用本机 Wan，全剧仅替换预演并保留正式片和空镜位', async ({ page }) => {
+test('旧离线项目重开后默认使用本机 H3，全剧仅替换预演并保留正式片和空镜位', async ({ page }) => {
   test.setTimeout(90_000)
   const { calls, videos, click, dialog, confirm, strip, player, switchVideo } = await project(page, 2)
   await strip.first().click()
@@ -386,9 +386,9 @@ test('旧离线项目重开后默认使用本机 Wan，全剧仅替换预演并�
   expect(sources).toEqual(['comfyui', 'demo', 'demo', 'missing'])
   await page.reload()
   await click('助手分工')
-  await expect(page.getByLabel('视频生成', { exact: true })).toHaveValue(wan.provider)
-  await expect(page.getByLabel('视频生成模型')).toHaveValue(wan.model)
-  await expect(page.getByLabel('视频生成分辨率')).toHaveValue(wan.resolution)
+  await expect(page.getByLabel('视频生成', { exact: true })).toHaveValue(h3.provider)
+  await expect(page.getByLabel('视频生成模型')).toHaveValue(h3.model)
+  await expect(page.getByLabel('视频生成分辨率')).toHaveValue(h3.resolution)
   await click('完成')
   await click('分镜')
   const cards = page.locator('.pr-episode')

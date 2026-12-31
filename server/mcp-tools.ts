@@ -3,7 +3,7 @@ import { workflowActions, type WorkflowAction, type WorkflowEffect } from '../sr
 // One catalog for tools/list, stdio admission, and the desktop bridge. The model
 // never supplies local paths, model credentials, or a provider override.
 const effects = ['deflicker', 'keep', 'upscale', 'interpolate', 'lipsync'] satisfies WorkflowEffect[]
-const services = ['comfyui', 'h3', 'wan14', 'wan-sound'] as const
+const services = ['h3', 'comfyui', 'wan14', 'wan-sound'] as const
 export type LocalService = (typeof services)[number]
 const tiers = ['auto', 'standard', 'premium'] as const
 const id = {
@@ -49,7 +49,9 @@ const fields = {
   service: {
     type: 'string',
     enum: services,
-    description: '要启动的本机服务：comfyui（主 8188）、h3（MiniMax H3 独立 8191）、wan14 或 wan-sound。',
+    default: 'h3',
+    description:
+      '默认 h3（MiniMax H3 独立 8191）。本机生图选 comfyui（主 8188）。旧版模型可指定 wan14 或 wan-sound。',
   },
   camera: text(200, '镜头景别与运镜。'),
   description: text(2000, '镜头画面描述与动作调度。'),
@@ -100,8 +102,8 @@ const individual: Record<string, Definition> = {
     readOnly: true,
   },
   start_local_service: {
-    description: '启动或重启本机 ComfyUI / MiniMax H3 / Wan 服务，避免人工点击桌面端启动。',
-    required: ['service'],
+    description: '启动本机服务，默认启动 MiniMax H3。',
+    optional: ['service'],
   },
   list_projects: { description: '列出可访问的 OneOnSet 本地工程。', readOnly: true },
   get_project: {
@@ -203,7 +205,9 @@ function tool(name: string, { description, required = [], optional = [], readOnl
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
     annotations: {
       readOnlyHint: readOnly,
-      destructiveHint: ['repair_shot', 'generate_audio', 'postprocess', 'cancel_pending_video'].includes(name),
+      destructiveHint: ['repair_shot', 'generate_audio', 'postprocess', 'cancel_pending_video'].includes(
+        name,
+      ),
       openWorldHint:
         !readOnly &&
         ![
@@ -279,6 +283,8 @@ export function validateCall(name: string, args: unknown): Record<string, unknow
     if (!matches(spec.properties[key], value)) throw Error('参数 ' + key + ' 不符合工具定义。')
   }
   const values = args as Record<string, unknown>
+  if (name === 'start_local_service' && values.service === undefined)
+    return { service: fields.service.default }
   if (values.atMs !== undefined && values.shot !== undefined) throw Error('atMs 与 shot 不能同时指定。')
   if (values.referenceMs !== undefined && values.atMs === undefined && values.shot === undefined)
     throw Error('指定 referenceMs 时请同时传入 atMs 或 shot。')

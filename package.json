@@ -11,6 +11,7 @@
     "mcp": "node server/index.ts --mcp",
     "mcp:install": "node scripts/install-mcp.mjs",
     "comfy:setup": "node scripts/setup-comfy.mjs",
+    "comfy:5b": "node scripts/setup-comfy.mjs 5b",
     "comfy:s2v": "node scripts/setup-comfy.mjs s2v",
     "comfy:14b": "node scripts/setup-comfy.mjs 14b",
     "comfy:lightx2v": "node scripts/setup-comfy.mjs lightx2v",

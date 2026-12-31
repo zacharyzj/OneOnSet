@@ -281,7 +281,7 @@ export class WorkflowQueue {
     if (name === 'start_local_service') {
       this.requireWrite()
       if (!this.host.startLocalService) throw Error('当前运行环境不支持通过 MCP 启动本机服务。')
-      const service = args.service as LocalService
+      const service = (args.service ?? 'h3') as LocalService
       const conn = await this.host.startLocalService(service)
       const comfy = conn?.media?.comfyui
       return {

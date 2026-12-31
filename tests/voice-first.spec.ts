@@ -30,7 +30,7 @@ async function studio(page: Page, script: string, design = false) {
         catalog: { codex: [{ id: director.model, label: 'Director Pro', efforts: ['low', 'high'] }] },
         keys: {},
         models: {},
-        media: { comfyui: { ...available, port: 8188, model: 'wan2.2-ti2v-5b' } },
+        media: { comfyui: { ...available, port: 8188, model: 'minimax-h3-i2v-int8' } },
       })
     if (path === '/api/sound-status')
       return reply({ speech: { ready: false }, instructed: available, design: available })
@@ -196,8 +196,7 @@ test('同一角色跨镜只合成一次，录音的两个不同片段分别保�
   expect(s.prompts).toHaveLength(1)
   expect(s.speech).toHaveLength(1)
   expect(s.speech[0]).toMatchObject({ text: '莫急！\n等等。', design: acting })
-  for (const note of instructions)
-    expect(s.speech[0].instruct).toContain(note.replace(/。$/, ''))
+  for (const note of instructions) expect(s.speech[0].instruct).toContain(note.replace(/。$/, ''))
   await expect(s.field('分段对白')).toHaveValue('周掌印：莫急！')
   await expect(s.button('应用到现有配音')).toBeEnabled()
   const direction = s.panel.locator('summary').filter({ hasText: '逐句表演与节奏' })

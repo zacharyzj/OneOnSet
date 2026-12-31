@@ -39,7 +39,7 @@ function briefs(p: Project) {
   ]
 }
 
-test('仅明确启用且视频服务为本机 Wan 时使用简化场景，切回其他服务不改变默认提示词', () => {
+test('仅明确启用且使用本机视频服务时使用简化场景，切回其他服务不改变默认提示词', () => {
   const p = project()
   assert.ok(simpleScenesEnabled(p))
   assert.ok(simpleScenesEnabled({ simpleScenes: true, mediaAgents: p.mediaAgents }))

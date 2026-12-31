@@ -54,7 +54,7 @@ test('image and video requests use their own limits even with a custom text sett
   })
   await assert.rejects(generateImage('图', [], '9:16', settings, signal), /Gemini 图片生成等待超时.*60 分钟/)
   await assert.rejects(
-    generateVideo('镜头', [], '9:16', 4, settings, signal),
+    generateVideo('镜头', [], '9:16', 4, settings, signal, { provider: 'gemini' }),
     /Gemini 视频生成等待超时.*90 分钟/,
   )
   assert.deepEqual(delays, [60 * 60_000, 90 * 60_000])

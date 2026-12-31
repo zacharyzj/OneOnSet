@@ -15,7 +15,13 @@ test('长列表的旧预演逐镜识别，最后一镜可直接定位，窄窗�
           providers: {},
           keys: {},
           models: {},
-          media: { comfyui: { ready: true, images: { 'flux-2-klein-4b': { ready: true } } } },
+          media: {
+            comfyui: {
+              ready: true,
+              model: 'minimax-h3-i2v-int8',
+              images: { 'flux-2-klein-4b': { ready: true } },
+            },
+          },
         },
       },
     })

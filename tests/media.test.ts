@@ -367,16 +367,16 @@ test('A14B 始终只接收一张首帧，已指定时跳过 Klein，未指定时
   assert.equal(mock.callCount(), 3)
 })
 
-test('旧服务顶层状态仅适用于默认 5B，A14B 必须显式就绪', () => {
+test('旧服务的 5B 就绪状态不能代替默认的 H3 或 A14B', () => {
   const comfyui = { ready: true, detail: '5B 可用' }
   const old = { ...connections, media: { comfyui } }
   const local = mediaChoices('video', old).find((c) => c.provider === 'comfyui')!
   assert.deepEqual(
     local.models.map((m) => m.id),
-    ['wan2.2-ti2v-5b', wan14.model, 'wan2.2-s2v-14b-fp8', 'minimax-h3-i2v-int8'],
+    ['minimax-h3-i2v-int8', 'wan2.2-ti2v-5b', wan14.model, 'wan2.2-s2v-14b-fp8'],
   )
-  assert.ok(mediaReady(defaultVideoAgent(), 'video', old))
-  assert.ok(mediaReady({ provider: 'comfyui' }, 'video', old))
+  assert.ok(!mediaReady(defaultVideoAgent(), 'video', old))
+  assert.ok(!mediaReady({ provider: 'comfyui' }, 'video', old))
   assert.ok(!mediaReady(wan14, 'video', old))
   assert.match(comfyVideoIssue(comfyui, wan14.model), /A14B.*未就绪/)
   assert.match(mediaSummary(wan14, 'video', old), /Wan 2.2 I2V A14B Q4_K_M · 720p/)
@@ -384,6 +384,36 @@ test('旧服务顶层状态仅适用于默认 5B，A14B 必须显式就绪', () 
 })
 
 const h3 = { provider: 'comfyui', model: h3Model.id, resolution: '480p' } as const
+test('只有 H3 时默认本机视频可直接使用，未选型号的项目和批量生成使用同一默认值', () => {
+  const video = { provider: 'comfyui' } as const
+  const onlyH3 = { ...connections, media: { comfyui: { ready: true, model: h3.model, detail: 'H3 可用' } } }
+  assert.ok(mediaReady(video, 'video', onlyH3))
+  assert.ok(!mediaReady({ ...video, model: 'wan2.2-ti2v-5b' }, 'video', onlyH3))
+  assert.match(mediaSummary(video, 'video', onlyH3), /MiniMax H3.*24 fps/)
+  const p = {
+    mediaAgents: {
+      image: { provider: 'demo' as const },
+      video,
+      premiumVideo: { ...video, resolution: '720p' },
+    },
+  }
+  assert.deepEqual(mediaAgent(p, 'video'), h3)
+  assert.deepEqual(restoredMediaAgents(p, 2).video, h3)
+  assert.deepEqual(restoredMediaAgents(p, 2).premiumVideo, { ...h3, resolution: '720p' })
+})
+test('恢复未指定型号的本机视频时只继承 H3 支持的分辨率，明确选择的型号保持原样', () => {
+  const image = { provider: 'demo' } as const
+  for (const resolution of ['480p', '576p', '720p', '1080p', '4k']) {
+    const missing = { provider: 'comfyui' as const, resolution }
+    const saved = { mediaAgents: { image, video: missing, premiumVideo: missing } }
+    const expected = { ...h3, resolution: h3Model.resolutions.includes(resolution) ? resolution : '480p' }
+    assert.deepEqual(mediaAgent(saved, 'video'), expected)
+    assert.deepEqual(restoredMediaAgents(saved, 2), { image, video: expected, premiumVideo: expected })
+  }
+  const saved = { ...h3, resolution: '1080p' }
+  assert.deepEqual(restoredMediaAgents({ mediaAgents: { image, video: saved } }, 2).video, saved)
+})
+
 test('MiniMax H3 单镜沿用种子，只提交文字和一张首帧，保留镜头的 Wan 专属控制', async (t) => {
   const firstFrame = 'data:image/png;base64,AQ=='
   const shot = {
@@ -480,10 +510,20 @@ test('MiniMax H3 保留三档分辨率，不继承 Wan 采样或服务状态', (
     assert.ok(mediaSummary(video, 'video', local).includes(resolution))
   }
   assert.equal(mediaReady({ ...h3, resolution: '1080p' }, 'video', local), false)
-  assert.equal(mediaReady(defaultVideoAgent(), 'video', local), false)
+  assert.equal(mediaReady(defaultVideoAgent(), 'video', local), true)
   assert.equal(mediaReady(h3, 'image', local), false)
   assert.deepEqual(wanAcceleration({ ...h3, lightx2v: true }, 'video', { lightx2v: true }), {})
   assert.match(mediaSummary(h3, 'video', local), /MiniMax H3 INT8 Turbo · 480p · 8 步 · 24 fps/)
+})
+
+test('H3 的原生对白与配音引导分别按实际能力显示', () => {
+  for (const h3Audio of [true, false]) {
+    for (const h3Native of [true, false]) {
+      const message = h3AudioStatus({ ready: true, detail: 'H3', h3Audio, h3Native })
+      assert.match(message, h3Native ? /原生对白已就绪/ : /未检测到 H3 原生对白/)
+      assert.match(message, h3Audio ? /配音引导已就绪/ : /未检测到 H3 配音引导/)
+    }
+  }
 })
 
 test('H3 配音引导需本模型明确声明，未安装引导组件仍可本机图生视频', () => {
@@ -535,7 +575,8 @@ test('A14B 与 5B、图片模型独立判断，切换服务状态不会替换已
   Object.assign(large, { ready: false, detail: '缺少 A14B 权重' })
   small.ready = comfyui.ready = true
   assert.ok(!mediaReady(wan14, 'video', active))
-  assert.ok(mediaReady(defaultVideoAgent(), 'video', active))
+  assert.ok(mediaReady({ provider: 'comfyui', model: 'wan2.2-ti2v-5b' }, 'video', active))
+  assert.ok(!mediaReady(defaultVideoAgent(), 'video', active))
   assert.equal(comfyVideoIssue(comfyui, wan14.model), '缺少 A14B 权重')
 })
 
@@ -555,6 +596,17 @@ test('A14B 视频分辨率及独立图片选择在工作室与旧项目中持久
   })
   const settings = loadAgentDefaults()
   assert.deepEqual(settings.mediaAgents.video, defaultVideoAgent())
+  data.set(
+    'muxu.agent-defaults.v2',
+    JSON.stringify({
+      mediaAgents: {
+        video: { provider: 'comfyui', resolution: '1080p' },
+        premiumVideo: { provider: 'comfyui', resolution: '576p' },
+      },
+    }),
+  )
+  assert.deepEqual(loadAgentDefaults().mediaAgents.video, h3)
+  assert.deepEqual(loadAgentDefaults().mediaAgents.premiumVideo, { ...h3, resolution: '576p' })
   settings.mediaAgents.image = { provider: 'comfyui', model: 'z-image-turbo' }
   settings.mediaAgents.video = wan14
   saveAgentDefaults(settings)

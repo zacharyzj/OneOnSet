@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { after, test, type TestContext } from 'node:test'
 import { join } from 'node:path'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { wanSoundModel } from '../src/media.ts'
+import { wanModel, wanSoundModel } from '../src/media.ts'
 import { wanFiles, wanNodes, wanOutput } from './comfy-workflow.ts'
 import { soundFiles, soundNodes } from './wan-sound.ts'
 
@@ -18,7 +18,7 @@ const frame = {
   mime_type: 'image/png',
   data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
 }
-const base = { prompt: '橘猫背着兔子背包', seconds: 3, ratio: '9:16', frame }
+const base = { model: wanModel.id, prompt: '橘猫背着兔子背包', seconds: 3, ratio: '9:16', frame }
 const fresh = () => ({ id: randomUUID(), seed: 314159 })
 const mp4 = Buffer.from('000000206674797069736f6d0000020069736f6d69736f32617663316d703431', 'hex')
 const output = 'data:video/mp4;base64,' + mp4.toString('base64')
@@ -110,7 +110,7 @@ test('HTTP provider and direct callers share one seeded render across disconnect
   const localRun = fresh()
   const { id, seed } = localRun
   const client = new AbortController()
-  const request = { provider: 'comfyui', localRun }
+  const request = { provider: 'comfyui', model: base.model, localRun }
   const refs = [{ name: 'frame', type: 'image' as const, data: 'data:image/png;base64,' + frame.data }]
   const first = () => generateVideo(base.prompt, refs, base.ratio, base.seconds, {}, client.signal, request)
   assert.equal((await comfyStatus()).localRuns, true)

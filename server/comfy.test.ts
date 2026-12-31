@@ -7,7 +7,7 @@ import { generateVideo } from './providers.ts'
 import { comfyImage, comfySmoke, comfyStatus, comfyVideo } from './comfy.ts'
 import { imageFiles, imageNodes, type ComfyImageModel } from './comfy-image-workflow.ts'
 
-const shot = { prompt: '清晨的河面', ratio: '9:16', seconds: 3, resolution: '480p' }
+const shot = { model: wanModel.id, prompt: '清晨的河面', ratio: '9:16', seconds: 3, resolution: '480p' }
 const signal = new AbortController().signal
 const frame = {
   mime_type: 'image/png',
@@ -158,7 +158,7 @@ test('两种本机图片模型与视频独立检测，按对应端口生成并�
   )
 })
 
-test('按选定模型探测端口并转发首帧，兼容未指定型号的旧项目', async (t) => {
+test('显式指定 Wan 走对应端口，缺少默认 H3 时不会回退到已就绪的 Wan', async (t) => {
   const { server, calls, first } = mockComfy(t)
   server.override = ({ url }) =>
     url.port === '8000' && url.pathname === '/object_info' ? Response.json(largeNodes()) : undefined
@@ -178,7 +178,19 @@ test('按选定模型探测端口并转发首帧，兼容未指定型号的旧�
       .map((n: any) => n.inputs.unet_name),
     [wan14Files.high, wan14Files.low],
   )
-  await generateVideo(shot.prompt, [], shot.ratio, shot.seconds, {}, signal, { provider: 'comfyui' })
+  await generateVideo(shot.prompt, [], shot.ratio, shot.seconds, {}, signal, {
+    provider: 'comfyui',
+    model: wanModel.id,
+  })
+  assert.equal(status.ready, false)
+  assert.match(status.detail, /MiniMax H3/)
+  await assert.rejects(
+    generateVideo(shot.prompt, [ref], shot.ratio, shot.seconds, { localEngine: 'sdcpp' }, signal, {
+      provider: 'comfyui',
+    }),
+    /MiniMax H3/,
+  )
+  assert.equal(calls.filter((c) => c.url.pathname === '/upload/image').length, 1)
   assert.deepEqual(
     calls.filter((c) => c.url.pathname === '/prompt').map((c) => c.url.port),
     ['8000', '8188'],
@@ -288,11 +300,10 @@ test('A14B 必须有首帧和两份权重，任一缺失都不能改用 5B', asy
   assert.ok(paths().every((p) => p === '/system_stats' || p === '/object_info'))
 })
 
-test('优先使用就绪的 8188，节点不全时改用 8000，并提示显存不足', async (t) => {
+test('显式 Wan 优先使用就绪的 8188，节点不全时改用 8000，并提示显存不足', async (t) => {
   const { server, calls } = mockComfy(t)
-  const ready = await comfyStatus()
+  const ready = (await comfyStatus()).videos![wanModel.id]!
   assert.equal(ready.port, 8188)
-  assert.equal(ready.model, wanModel.id)
   assert.equal(ready.ready, true)
   assert.doesNotMatch(ready.detail, /不足/)
   const old = nodes()
@@ -303,7 +314,7 @@ test('优先使用就绪的 8188，节点不全时改用 8000，并提示显存�
       : url.pathname === '/system_stats'
         ? stats(5)
         : undefined
-  const fallback = await comfyStatus()
+  const fallback = (await comfyStatus()).videos![wanModel.id]!
   assert.equal(fallback.port, 8000)
   assert.equal(fallback.ready, true)
   assert.match(fallback.detail, /显存不足/)
@@ -321,12 +332,12 @@ test('未启动、其他本机服务、缺少节点或模型时均不提交生�
   const incomplete = nodes()
   delete incomplete.CreateVideo
   server.override = ({ url }) => (url.pathname === '/object_info' ? Response.json(incomplete) : undefined)
-  assert.match((await comfyStatus()).detail, /缺少节点.*CreateVideo/)
+  assert.match((await comfyStatus()).videos![wanModel.id]!.detail, /缺少节点.*CreateVideo/)
   const missing = nodes()
   missing.VAELoader.input.required.vae_name = [['another.safetensors']]
   missing.CLIPLoader.input.required.clip_name = ['COMBO', { options: [] }]
   server.override = ({ url }) => (url.pathname === '/object_info' ? Response.json(missing) : undefined)
-  const state = await comfyStatus()
+  const state = (await comfyStatus()).videos![wanModel.id]!
   assert.equal(state.ready, false)
   assert.ok(state.detail.includes(wanFiles.vae) && state.detail.includes(wanFiles.clip))
   assert.ok(!state.detail.includes(wanFiles.unet))
@@ -384,7 +395,8 @@ test('文生视频与本地快速诊断都可识别原生视频输出，不上�
   for (const key of ['images', 'gifs']) {
     server.override = ({ url }, file) =>
       url.pathname.startsWith('/history/') ? output(file, key) : undefined
-    const result = key === 'images' ? await comfyVideo(shot, signal) : await comfySmoke(signal)
+    const result =
+      key === 'images' ? await comfyVideo(shot, signal) : await comfySmoke(signal, undefined, wanModel.id)
     assert.deepEqual(result, key === 'images' ? 'data:video/mp4;base64,' + mp4.toString('base64') : mp4)
   }
   assert.ok(!paths().includes('/upload/image'))

@@ -191,7 +191,7 @@ export function VideoBatch({
   const modelFor = (s: Shot) => videoModelFor(p, s, state, routing, allowH3)
   const attentionGroups = new Map<string, number>()
   for (const { shot } of localItems) {
-    const model = modelFor(shot) || wanModel.id
+    const model = modelFor(shot)
     if (shot.pendingRun || (model !== wanModel.id && model !== wan14Model.id)) continue
     const target = { ...configured(shot), model }
     const service = wanAcceleration(target, 'video', shot).lightx2v
@@ -296,13 +296,13 @@ export function VideoBatch({
   const unavailable = !!missingAgent || missingEndNode || !!h3EndingIssue
   const failing = missingAgent ?? agent
   const noKlein = frames > 0 && !state?.images?.['flux-2-klein-4b']?.ready
-  const start14 = supportsLightX2V(failing) && state?.canStart14
-  const startSound = failing.model === wanSoundModel.id && state?.canStartSound
-  const startH3 = failing.model === h3Model.id
-  const canStart =
-    failing.provider === 'comfyui' &&
-    (startH3 ? state?.canStartH3 : state?.canStart || start14 || startSound) &&
-    unavailable
+  const start14 = unavailable && supportsLightX2V(failing) && state?.canStart14
+  const startSound = unavailable && failing.model === wanSoundModel.id && state?.canStartSound
+  const startH3 = unavailable && failing.model === h3Model.id
+  const canStart = unavailable
+    ? failing.provider === 'comfyui' &&
+      (startH3 ? state?.canStartH3 : state?.canStart || start14 || startSound)
+    : noKlein && state?.canStart
   const single = range === 'shots'
   const duration = chosen.reduce(
     (sum, { shot }) =>

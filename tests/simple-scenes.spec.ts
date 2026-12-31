@@ -11,8 +11,8 @@ async function studio(page: Page, text?: (prompt: string) => unknown) {
       comfyui: {
         ready: true,
         port: 8188,
-        model: 'wan2.2-ti2v-5b',
-        detail: 'Wan 可用',
+        model: 'minimax-h3-i2v-int8',
+        detail: 'H3 可用',
         images: { 'flux-2-klein-4b': { ready: true, port: 8188, detail: 'Klein 可用' } },
       },
     },
@@ -36,7 +36,7 @@ async function studio(page: Page, text?: (prompt: string) => unknown) {
   }
 }
 
-test('简化场景默认关闭，仅本机 Wan 可设置，切换视频服务和重启后保留偏好', async ({ page }) => {
+test('简化场景默认关闭，仅本机视频可设置，切换视频服务和重启后保留偏好', async ({ page }) => {
   const { click, settings, video, simple, shortcut } = await studio(page)
   await expect(shortcut).not.toBeChecked()
   await settings()

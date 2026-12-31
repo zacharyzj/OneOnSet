@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import timers from 'node:timers/promises'
 import type { Reference } from '../src/types.ts'
+import { checkedMedia } from './media.ts'
 import { generate, generateImage, generateVideo, status } from './providers.ts'
 
 const signal = new AbortController().signal
@@ -103,7 +104,10 @@ test('Gemini media uses the requested format and vertical framing, and returns d
   })
   const cliPreferred = { ...config, preferGeminiCli: true }
   assert.equal(await generateImage('人物', [], '3:4', cliPreferred, signal), photo.data)
-  assert.equal(await generateVideo('分镜', [photo], '3:4', 12, cliPreferred, signal), clip.data)
+  assert.equal(
+    await generateVideo('分镜', [photo], '3:4', 12, cliPreferred, signal, { provider: 'gemini' }),
+    clip.data,
+  )
   assert.deepEqual(
     calls.map((call) => call.body.store),
     [false, true],
@@ -132,6 +136,8 @@ test('image and video agents use independent models and correctly named resoluti
   const shared = { ...config, imageModel: 'my-image', videoModel: 'my-video' }
   const image = { provider: 'gemini', model: 'gemini-nano-banana-2.1', resolution: '2K' }
   const video = { provider: 'gemini', model: 'gemini-omni-1.2-flash', resolution: '1080p' }
+  // Earlier Gemini clients sent the selected model without a provider.
+  assert.deepEqual(checkedMedia('video', { model: video.model, resolution: video.resolution }), video)
   const outputs = await Promise.all([
     generateImage('角色', [photo], '3:4', shared, signal, image),
     generateVideo('分镜', [photo], '21:9', 6, shared, signal, video),
@@ -155,6 +161,22 @@ test('image and video agents use independent models and correctly named resoluti
   )
   assert.equal(shared.imageModel, 'my-image')
   assert.equal(shared.videoModel, 'my-video')
+})
+
+test('provider-less video defaults stay local and unknown models never send a frame to Gemini', async (t) => {
+  const calls = mockAPI(t, {})
+  const custom = { ...config, videoModel: 'my-video' }
+  for (const model of ['minimax-h3-i2v-int8-typo', 'wan2.2-typo', 'unregistered']) {
+    await assert.rejects(generateVideo('镜头', [photo], '16:9', 3, custom, signal, { model }), /模型类型/)
+  }
+  assert.equal(calls.length, 0)
+  for (const model of [undefined, '', 'minimax-h3-i2v-int8', 'wan2.2-ti2v-5b']) {
+    const local = checkedMedia('video', { model }, custom.videoModel)
+    assert.equal(local.provider, 'comfyui')
+    assert.equal(local.model, model || 'minimax-h3-i2v-int8')
+  }
+  assert.equal(checkedMedia('video', { model: custom.videoModel }, custom.videoModel).provider, 'gemini')
+  assert.equal(checkedMedia('video', { provider: 'gemini', model: 'another-video' }).model, 'another-video')
 })
 
 test('unsupported media requests fail before any network request or service fallback', async (t) => {
@@ -208,7 +230,7 @@ test('large Gemini clips wait for ACTIVE, then download from the fixed Files end
       return Response.json({ state: 'ACTIVE', downloadUri: 'https://other.invalid/file' })
     return new Response(bytes, { headers: { 'content-type': 'video/mp4' } })
   })
-  const video = await generateVideo('镜头', [], '16:9', 12, config, signal)
+  const video = await generateVideo('镜头', [], '16:9', 12, config, signal, { provider: 'gemini' })
   assert.equal(video, 'data:video/mp4;base64,' + bytes.toString('base64'))
   assert.deepEqual(calls, [
     'POST https://generativelanguage.googleapis.com/v1beta/interactions',
@@ -230,7 +252,11 @@ test('non-Google or altered video links never receive authenticated requests', a
   ]
   let count = 0
   t.mock.method(globalThis, 'fetch', async () => videoResult(invalid[count++]))
-  for (const _ of invalid) await assert.rejects(generateVideo('镜头', [], '16:9', 12, config, signal), /地址/)
+  for (const _ of invalid)
+    await assert.rejects(
+      generateVideo('镜头', [], '16:9', 12, config, signal, { provider: 'gemini' }),
+      /地址/,
+    )
   assert.equal(count, invalid.length)
 })
 
@@ -244,10 +270,16 @@ test('Gemini Files processing failures and cancellation stop before download', a
     controller.abort()
     return Response.json({ state: 'PROCESSING' })
   })
-  await assert.rejects(generateVideo('镜头', [], '9:16', 8, config, signal), /处理失败/)
-  await assert.rejects(generateVideo('镜头', [], '9:16', 8, config, controller.signal), {
-    name: 'AbortError',
-  })
+  await assert.rejects(
+    generateVideo('镜头', [], '9:16', 8, config, signal, { provider: 'gemini' }),
+    /处理失败/,
+  )
+  await assert.rejects(
+    generateVideo('镜头', [], '9:16', 8, config, controller.signal, { provider: 'gemini' }),
+    {
+      name: 'AbortError',
+    },
+  )
   assert.equal(count, 4)
 })
 
@@ -259,8 +291,11 @@ test('cancelled and invalid requests are rejected before launch or billing', asy
     /格式/,
   )
   await assert.rejects(generate('codex', '剧本', [], { codexModel: '--help' }, signal), /模型名称/)
-  await assert.rejects(generateVideo('镜头', [], '9:16', 18, config, signal), /15 秒/)
-  await assert.rejects(generateVideo('镜头', Array(7).fill(photo), '9:16', 8, config, signal), /6 张/)
+  await assert.rejects(generateVideo('镜头', [], '9:16', 18, config, signal, { provider: 'gemini' }), /15 秒/)
+  await assert.rejects(
+    generateVideo('镜头', Array(7).fill(photo), '9:16', 8, config, signal, { provider: 'gemini' }),
+    /6 张/,
+  )
   await assert.rejects(generateImage('形象', [], '9:16', config, AbortSignal.abort()), { name: 'AbortError' })
   assert.equal(calls.length, 0)
 })

@@ -18,6 +18,17 @@ test('剪辑时间工具只读，支持零毫秒，拒绝范围外、歧义和�
   for (const extra of [{ atMs: -1 }, { atMs: 0.1 }, { atMs: 0, shot: 1 }, { overwrite: true }])
     assert.throws(() => inspect(extra))
 })
+test('MCP 仅在省略服务时启动默认 H3，保留四种明确选择并拒绝无效参数', () => {
+  const { name, inputSchema } = mcpTools.find((tool) => tool.name === 'start_local_service')!
+  assert.deepEqual(inputSchema.required, [])
+  const field = inputSchema.properties.service
+  assert.ok('default' in field && field.default === 'h3')
+  assert.deepEqual(validateCall(name, {}), { service: 'h3' })
+  for (const service of ['h3', 'comfyui', 'wan14', 'wan-sound'])
+    assert.deepEqual(validateCall(name, { service }), { service })
+  for (const service of [null, '', 'unknown', false]) assert.throws(() => validateCall(name, { service }))
+})
+
 test('every workflow action advertises and enforces its mandatory arguments', () => {
   const names = new Set(mcpTools.map((t) => t.name))
   assert.equal(names.size, mcpTools.length)
@@ -57,8 +68,6 @@ test('every workflow action advertises and enforces its mandatory arguments', ()
   assert.throws(() => validateCall('create_project', { ...draft, ratio: '1:3' }))
   assert.throws(() => validateCall('create_project', { ...draft, idea: ' ' }))
   assert.deepEqual(validateCall('get_studio_status', {}), {})
-  assert.deepEqual(validateCall('start_local_service', { service: 'h3' }), { service: 'h3' })
-  assert.throws(() => validateCall('start_local_service', { service: 'unknown' }))
   assert.deepEqual(validateCall('cancel_pending_video', { projectId: job.projectId, episode: 1, shot: 3 }), {
     projectId: job.projectId,
     episode: 1,
@@ -81,7 +90,9 @@ test('every workflow action advertises and enforces its mandatory arguments', ()
     }),
     { projectId: job.projectId, episode: 1, shot: 1, dialogue: '', seconds: 4, tier: 'premium' },
   )
-  assert.throws(() => validateCall('update_shot', { projectId: job.projectId, episode: 1, shot: 1, seconds: 2 }))
+  assert.throws(() =>
+    validateCall('update_shot', { projectId: job.projectId, episode: 1, shot: 1, seconds: 2 }),
+  )
   assert.throws(() =>
     validateCall('update_shot', { projectId: job.projectId, episode: 1, shot: 1, tier: 'ultra' }),
   )

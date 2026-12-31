@@ -48,7 +48,7 @@ export function SceneOption({
       <span>简化场景</span>
       {!compact && (
         <>
-          <span className="scene-model">{local ? wanLabel(videoModel) : 'Wan 2.2'}</span>
+          <span className="scene-model">{local ? wanLabel(videoModel) : '仅本机视频'}</span>
           <small>{hint}</small>
         </>
       )}
@@ -189,7 +189,9 @@ export function Agents({
       />
       <SceneOption
         local={mediaAgents.video.provider === 'comfyui' || mediaAgents.premiumVideo?.provider === 'comfyui'}
-        videoModel={mediaAgents.video.model}
+        videoModel={
+          mediaAgents.video.provider === 'comfyui' ? mediaAgents.video.model : mediaAgents.premiumVideo?.model
+        }
         checked={simpleScenes}
         change={(enabled) => change({ agents, agentOptions, mediaAgents, simpleScenes: enabled })}
       />

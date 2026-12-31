@@ -7,7 +7,7 @@ import { getAsset, isSea } from 'node:sea'
 import { fileURLToPath } from 'node:url'
 import { generate, generateImage, generateVideo, login, status, usesGeminiCLI } from './providers.ts'
 import { loadCatalog, checkedOptions, transportCatalog } from './catalog.ts'
-import { antigravityImageCommand, codexImageCommand } from './media.ts'
+import { antigravityImageCommand, codexImageCommand, videoProvider } from './media.ts'
 import { assertH3Idle, comfyStatus, localVideoStatus } from './comfy.ts'
 import { launchH3, h3Port } from './h3-service.ts'
 import { customImageStatus, testImageConnection, updateImageConfig } from './custom-image.ts'
@@ -137,6 +137,12 @@ async function waitForComfy(
   throw Error('ComfyUI 尚在启动，请稍后刷新状态，或查看 .local/comfy.log。')
 }
 
+// Starting H3 can leave the ordinary image service offline. Keep its launch
+// action available in both the initial status and the immediate start response.
+function withComfyStart(status: ComfyStatus) {
+  return { ...status, canStart: !status.port && installed() }
+}
+
 async function api(path: string, data: Record<string, unknown>, signal: AbortSignal) {
   if (path === '/api/openlist') return openList.control(data, signal)
   if (path === '/api/archive')
@@ -165,8 +171,8 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
   if (path === '/api/face-match') return renderCPU(signal, () => matchFaces(data, signal))
   if (path === '/api/free-comfy') return renderWhenIdle(signal, () => clearComfyCache(signal))
   if (path === '/api/start-comfy') {
-    const withEngines = async (status: Awaited<ReturnType<typeof comfyStatus>>) =>
-      (await accelerationStatus(status, config)).comfy
+    const withEngines = async (status: ComfyStatus) =>
+      withComfyStart((await accelerationStatus(status, config)).comfy)
     const profile = config.comfyProfile ?? defaultComfyProfile
     if (data.restart === true) {
       return renderWhenIdle(signal, async () => {
@@ -262,7 +268,7 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
         codexImage: !!codexCli,
         customImage: customImageStatus({ customImage: imageSettings, customImageKey }),
         customVideo: customVideoStatus({ customVideo, customVideoKey }),
-        comfyui: { ...acceleration.comfy, canStart: !comfyui.port && installed() },
+        comfyui: withComfyStart(acceleration.comfy),
       },
       desktop,
       automation: automation.enabled,
@@ -331,7 +337,9 @@ async function api(path: string, data: Record<string, unknown>, signal: AbortSig
     const make = () => generateVideo(prompt, refs, ratio, seconds, config, signal, data)
     // A tracked render acquires the same GPU queue with its own cancellation
     // signal so that a disconnected WebView can reconnect to it later.
-    return provider === 'comfyui' && data.localRun === undefined ? renderLocal(signal, make) : make()
+    return videoProvider(data, config.videoModel) === 'comfyui' && data.localRun === undefined
+      ? renderLocal(signal, make)
+      : make()
   }
   throw Error('不支持此请求。')
 }

@@ -363,7 +363,7 @@ export async function generateVideo(
   signal: AbortSignal,
   request: MediaRequest = {},
 ): Promise<string> {
-  const { provider, model, resolution } = checkedMedia('video', request)
+  const { provider, model, resolution } = checkedMedia('video', request, config.videoModel)
   if (provider === 'comfyui') {
     if (!Number.isInteger(seconds) || seconds < 3 || seconds > 5) throw Error('ComfyUI 单镜支持 3 至 5 秒。')
     const frames = media(refs)

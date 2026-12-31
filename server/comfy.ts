@@ -33,16 +33,23 @@ import {
 import type { ComfyModelStatus, ComfyStatus } from '../src/types.ts'
 import { soundFiles, soundNodes, wanSoundWorkflow } from './wan-sound.ts'
 import { checkedSoundInput, checkedSpeech } from './wan-input.ts'
-import { wanSoundModel, comfyVideoModels, wan14Model, wanModel, h3Model } from '../src/media.ts'
+import {
+  wanSoundModel,
+  comfyVideoModels,
+  defaultVideoModel,
+  wan14Model,
+  wanModel,
+  h3Model,
+} from '../src/media.ts'
 import { h3AudioNodes, h3AudioVae, h3Dimensions, h3Files, h3Nodes, h3Workflow } from './h3-workflow.ts'
 import { h3Port, h3Profile, isManagedH3, markManagedH3, releaseManagedH3 } from './h3-service.ts'
+import { videoOutput } from './video-graph.ts'
 import {
   lightx2vFiles,
   wanFiles,
   wanNodes,
   wan14Files,
   wan14Nodes,
-  wanOutput,
   wanSmokeWorkflow,
   wanWorkflow,
 } from './comfy-workflow.ts'
@@ -116,11 +123,12 @@ async function json(port: Port, path: string, signal: AbortSignal, init?: Reques
   }
 }
 
+type Instance = Pick<ComfyStatus, 'port' | 'images' | 'videos' | 'lightx2v' | 'memory'>
 async function probe(
   port: Port,
   signal: AbortSignal,
   env?: Map<Port, Environment>,
-): Promise<ComfyStatus | undefined> {
+): Promise<Instance | undefined> {
   const stats = await json(port, '/system_stats', signal)
   if (!stats?.system?.comfyui_version || !Array.isArray(stats.devices)) return
   const gpu = stats.devices.find((d: { type?: string }) => d?.type === 'cuda')
@@ -132,7 +140,7 @@ async function probe(
     gpu: version(gpu?.name),
   })
   const info = await json(port, '/object_info', signal)
-  const attention = wanCapabilities(info, gpu?.name)
+  const attention = port === h3Port ? undefined : wanCapabilities(info, gpu?.name)
   function check(
     nodes: string[],
     files: { unet: string; clip: string; vae: string } | typeof wan14Files,
@@ -260,21 +268,6 @@ async function probe(
       ...(large || files === wanFiles ? { attention } : {}),
     }
   }
-  const images = Object.fromEntries(imageIds.map((id) => [id, check(imageNodes[id], imageFiles[id])]))
-  const hint =
-    gpu && gpu.vram_free < 8 * 1024 ** 3 ? '，当前可用显存不足 8 GB，建议先释放显存并选择 480p。' : ''
-  const video = check(wanNodes, wanFiles)
-  const large = check(wan14Nodes, wan14Files)
-  const lightx2v = check([...wan14Nodes, 'LoraLoaderModelOnly'], wan14Files, true)
-  if (lightx2v.ready) lightx2v.detail = 'LightX2V 4 步 · ' + lightx2v.detail + hint
-  if (video.ready) video.detail = wanModel.label + ' · ' + video.detail + hint
-  if (large.ready) large.detail = wan14Model.label + ' · ' + large.detail + hint
-  const videos = {
-    [wanModel.id]: video,
-    [wan14Model.id]: large,
-    [wanSoundModel.id]: check(soundNodes, soundFiles),
-    [h3Model.id]: check(h3Nodes, h3Files),
-  }
   // This is a point-in-time estimate from the service, including reclaimable
   // allocations. It is not the process's dedicated GPU memory usage.
   const memory =
@@ -293,8 +286,24 @@ async function probe(
               : undefined,
         }
       : undefined
-  // Legacy clients only understand the top-level 5B status.
-  return { ...video, images, videos, lightx2v, memory, model: video.ready ? wanModel.id : undefined }
+  const h3 = check(h3Nodes, h3Files)
+  if (port === h3Port) return { port, videos: { [h3Model.id]: h3 }, memory }
+  const images = Object.fromEntries(imageIds.map((id) => [id, check(imageNodes[id], imageFiles[id])]))
+  const hint =
+    gpu && gpu.vram_free < 8 * 1024 ** 3 ? '，当前可用显存不足 8 GB，建议先释放显存并选择 480p。' : ''
+  const video = check(wanNodes, wanFiles)
+  const large = check(wan14Nodes, wan14Files)
+  const lightx2v = check([...wan14Nodes, 'LoraLoaderModelOnly'], wan14Files, true)
+  if (lightx2v.ready) lightx2v.detail = 'LightX2V 4 步 · ' + lightx2v.detail + hint
+  if (video.ready) video.detail = wanModel.label + ' · ' + video.detail + hint
+  if (large.ready) large.detail = wan14Model.label + ' · ' + large.detail + hint
+  const videos = {
+    [h3Model.id]: h3,
+    [wanModel.id]: video,
+    [wan14Model.id]: large,
+    [wanSoundModel.id]: check(soundNodes, soundFiles),
+  }
+  return { port, images, videos, lightx2v, memory }
 }
 
 export async function comfyStatus(
@@ -315,7 +324,7 @@ export async function comfyStatus(
   // readiness/selection on their original ports.
   const results = services.slice(0, 2)
   parent?.throwIfAborted()
-  const main = results.find((r) => r?.ready) ?? results.find(Boolean) ?? { ready: false, detail: unavailable }
+  const main = results.find(Boolean)
   const best = (choices: (ComfyModelStatus | undefined)[]) =>
     choices.find((s) => s?.ready) ?? choices.find(Boolean) ?? { ready: false, detail: unavailable }
   const images = Object.fromEntries(imageIds.map((id) => [id, best(results.map((r) => r?.images?.[id]))]))
@@ -373,11 +382,20 @@ export async function comfyStatus(
   // The model and both LoRAs must be visible together on a single port.
   const lightx2v = best(results.filter((r) => r?.videos?.[wan14Model.id]?.ready).map((r) => r?.lightx2v))
   const managed = managedComfy()
+  const video = videos[defaultVideoModel.id]
+  video.detail = defaultVideoModel.label + ' · ' + video.detail
   return {
-    ...main,
+    ready: video.ready,
+    detail: video.detail,
+    model: video.ready ? defaultVideoModel.id : undefined,
+    // The ordinary ComfyUI service can be started independently for image
+    // generation. The dedicated H3 port belongs only to its video entry.
+    port: main?.port,
     localRuns: true,
     managed,
-    memory: managed ? results.find((r) => r?.memory?.port === managed.port)?.memory : main.memory,
+    memory: managed
+      ? results.find((r) => r?.memory?.port === managed.port)?.memory
+      : (main?.memory ?? services[2]?.memory),
     images,
     videos,
     canStart14,
@@ -450,7 +468,7 @@ function resultFile(record: any, token: string, png: boolean) {
       png ? '本机图片生成失败，请查看 ComfyUI 运行日志。' : '本机视频生成失败，请查看 ComfyUI 运行日志。',
     )
   }
-  const output = record?.outputs?.[png ? imageOutput : wanOutput]
+  const output = record?.outputs?.[png ? imageOutput : videoOutput]
   if (!output && !record?.status?.completed) return
   for (const items of [output?.images, output?.videos, output?.gifs]) {
     if (!Array.isArray(items)) continue
@@ -486,12 +504,11 @@ async function execute(
   observer?: Observer,
 ) {
   signal.throwIfAborted()
-  const model = comfyVideoModels.find((item) => item.id === (input.model || wanModel.id))
+  const model = comfyVideoModels.find((item) => item.id === (input.model || defaultVideoModel.id))
   if (!model) throw Error('不支持的本机视频模型。')
   const h3 = model.id === h3Model.id
   if (h3 && !input.frame) throw Error('MiniMax H3 需要首帧，请先生成或指定一张图片。')
-  if (h3 && (smoke || input.lowNoiseStrength !== undefined))
-    throw Error('MiniMax H3 仅支持标准图生视频请求。')
+  if (h3 && input.lowNoiseStrength !== undefined) throw Error('MiniMax H3 仅支持标准图生视频请求。')
   if (h3) h3Dimensions(input)
   if (input.lightx2v && model.id !== wan14Model.id) throw Error('LightX2V 仅适用于 Wan 2.2 I2V A14B。')
   if (input.endFrame && model.id !== wan14Model.id && !h3)
@@ -513,6 +530,7 @@ async function execute(
   )
   const state = input.lightx2v ? snapshot?.lightx2v : snapshot?.videos?.[model.id]
   signal.throwIfAborted()
+  if (h3 && !state?.ready) throw Error(state?.detail || 'MiniMax H3 未就绪。')
   if (!smoke && !input.requireOptimizedSound) {
     const cpp = await alternative(input, seed, input.preferences, !!state?.ready, signal, observer)
     if (cpp) return cpp
@@ -546,7 +564,8 @@ async function execute(
   const token = randomUUID()
   const image = input.frame ? await upload(port, input.frame, token, signal) : undefined
   const endImage = input.endFrame ? await upload(port, input.endFrame, randomUUID(), signal) : undefined
-  if (h3 && image) {
+  if (h3) {
+    if (!image) throw Error('MiniMax H3 首帧上传失败。')
     const audio =
       input.h3Speech === undefined
         ? undefined
@@ -785,13 +804,13 @@ export async function comfyVideo(input: VideoInput, signal: AbortSignal, seed?: 
   if (
     input.h3Native !== undefined &&
     (input.h3Native !== true ||
-      input.model !== h3Model.id ||
+      (input.model || defaultVideoModel.id) !== h3Model.id ||
       input.h3Speech !== undefined ||
       input.s2v !== undefined)
   )
     throw Error('原生对白仅适用于本机 H3，不能同时使用配音引导。')
   if (input.h3Speech !== undefined) {
-    if (input.model !== h3Model.id) throw Error('配音引导仅适用于 MiniMax H3。')
+    if ((input.model || defaultVideoModel.id) !== h3Model.id) throw Error('配音引导仅适用于 MiniMax H3。')
     checkedSpeech(input.h3Speech, input.seconds, 'H3')
   }
   if (input.localRun !== undefined) {

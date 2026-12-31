@@ -203,8 +203,9 @@ try {
   await closeDesktop(second)
   const lines = (await readFile(log, 'utf8')).split(/\r?\n/)
   assert.ok(
-    lines.includes('WanOptions create') && lines.includes('WanOptions reopen'),
-    '首次打开和重启后都应可选 Wan 5B、A14B，且保留 5B 选择',
+    (lines.includes('H3Default create') || (checkUpgrade && lines.includes('WanOptions create'))) &&
+      lines.includes('H3Default reopen'),
+    '视频默认选择 MiniMax H3，重启或从旧版升级后保留分辨率',
   )
   const folders = lines
     .filter((line) => line.startsWith('ProjectFolder '))
@@ -219,7 +220,7 @@ try {
   )
   if (checkUpgrade) console.log('OneOnSet 已沿用旧版的单实例信号、WebView2 目录、项目和生成设置。')
   console.log(
-    '桌面版验收通过，已验证 GUI 窗口、Wan 5B 和 A14B 选项、三位助手与图片和视频设置重启恢复、模拟 CLI 参数与示例、编剧逐集审阅与改稿、项目持久化、打开本地路径、重复启动与退出清理。',
+    '桌面版验收通过，已验证 GUI 窗口、MiniMax H3 默认选择、三位助手与图片和视频设置重启恢复、模拟 CLI 参数与示例、编剧逐集审阅与改稿、项目持久化、打开本地路径、重复启动与退出清理。',
   )
   if (checkComponents) {
     await copyFile(
@@ -230,8 +231,8 @@ try {
     await closeDesktop(instance)
     assert.deepEqual(
       instance.result,
-      [true, true, true, true, true, true],
-      '桌面版未能识别 ComfyUI、配音、口型、配乐、分段同步或画面增强组件',
+      [true, true, true, true, true, true, true],
+      '桌面版未能识别 MiniMax H3、ComfyUI 生图、配音、口型、配乐、分段同步或画面增强组件',
     )
     console.log('已通过真实 EXE 确认本机图像、视频、配音、口型、配乐、LatentSync 分段、超分和补帧组件。')
   }

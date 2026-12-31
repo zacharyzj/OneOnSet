@@ -242,7 +242,7 @@ function summary(p: Project, action: Action, i: number, n: number, demos = 0) {
   if (action === 'shots') return '已生成 ' + n + ' 集分镜。可以在「编辑分镜」中逐镜调整，确认后再制作视频。'
   if (demos && demos !== n) return '已制作 ' + (n - demos) + ' 个正式视频和 ' + demos + ' 个离线预演。'
   return demos > 0
-    ? '已制作 ' + n + ' 个离线预演，仅用于检查分镜节奏。可切换到本机 Wan 批量替换。'
+    ? '已制作 ' + n + ' 个离线预演，仅用于检查分镜节奏。可切换到本机 MiniMax H3 批量替换。'
     : '已生成 ' + n + ' 个正式视频，可以在剪辑页调整顺序并导出。'
 }
 
@@ -1498,7 +1498,7 @@ export function Canvas({
               {oldShots && <small className="warn">本集正文已经修改，请先核对分镜。</small>}
               {demoVideo && <small className="warn">当前为离线预演，仅用于检查节奏。</small>}
               {demoVideo &&
-                button('切换为本机 Wan', () =>
+                button('切换为本机 MiniMax H3', () =>
                   update({ mediaAgents: { ...mediaAgents, video: defaultVideoAgent() } }),
                 )}
               {!!videos && button(demoVideo ? '生成本集预演' : '生成本集视频', () => run('video'), !oldShots)}

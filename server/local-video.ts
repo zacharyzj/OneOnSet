@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { studioHome } from './component-root.ts'
 import { renderLocal } from './local-render.ts'
-import { wanModel } from '../src/media.ts'
+import { defaultVideoModel } from '../src/media.ts'
 import { inputIdentity, workflowIdentity } from '../src/renderIdentity.ts'
 import type { SoundInput } from './wan-input.ts'
 import type { ComfyPreferences, ComfyProfile, WanAttention, WanBackend } from '../src/comfyPerformance.ts'
@@ -72,7 +72,7 @@ export function describeLocalVideo(input: VideoInput, seed: number) {
   // Whitelist fields. Never persist the request, inline media, config or CLI args.
   const recipe = {
     seed,
-    model: input.model || wanModel.id,
+    model: input.model || defaultVideoModel.id,
     prompt: input.prompt,
     seconds: input.seconds,
     ratio: input.ratio,

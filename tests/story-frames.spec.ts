@@ -28,8 +28,8 @@ async function savedFrames(page: Page) {
   })
 }
 
-test('已有分镜仅补当前镜头的首帧和动作关键帧，重开后 Wan 直接使用首帧', async ({ page }) => {
-  const wan = { provider: 'comfyui', model: 'wan2.2-ti2v-5b', resolution: '480p' }
+test('已有分镜仅补当前镜头的首帧和动作关键帧，重开后 H3 直接使用首帧', async ({ page }) => {
+  const h3 = { provider: 'comfyui', model: 'minimax-h3-i2v-int8', resolution: '480p' }
   const status = {
     providers: { codex: { ready: true, cli: true }, deepseek: { ready: false }, gemini: { ready: false } },
     models: {},
@@ -38,9 +38,9 @@ test('已有分镜仅补当前镜头的首帧和动作关键帧，重开后 Wan 
       codexImage: true,
       comfyui: {
         ready: true,
-        detail: 'Wan 可用',
+        detail: 'H3 可用',
         port: 8188,
-        model: wan.model,
+        model: h3.model,
         images: { 'flux-2-klein-4b': { ready: false, detail: '未安装 Klein' } },
       },
     },
@@ -133,7 +133,7 @@ test('已有分镜仅补当前镜头的首帧和动作关键帧，重开后 Wan 
   await expect(page.locator('.pr-player video')).toHaveJSProperty('videoWidth', 96, { timeout: 20_000 })
   await expect(button('停止')).toHaveCount(0, { timeout: 20_000 })
   expect(calls).toHaveLength(3)
-  expect(calls[2]).toMatchObject({ path: '/api/video', ...wan, refs: [{ data: frames[0] }] })
+  expect(calls[2]).toMatchObject({ path: '/api/video', ...h3, refs: [{ data: frames[0] }] })
   await expectFrames()
 })
 

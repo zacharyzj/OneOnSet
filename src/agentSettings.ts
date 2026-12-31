@@ -1,6 +1,6 @@
 import type { Connections } from './api.ts'
 import { fallbackCatalog } from './modelCatalog.ts'
-import { defaultVideoAgent, wanAcceleration } from './media.ts'
+import { defaultVideoAgent, optionalWanModels, wanAcceleration } from './media.ts'
 import { imageSettings, type CustomImageSettings } from './customImage.ts'
 import { videoSettings, type CustomVideoSettings } from './customVideo.ts'
 import { roles } from './project.ts'
@@ -23,6 +23,7 @@ export type AgentSettings = Pick<Project, 'agents' | 'agentOptions' | 'simpleSce
 }
 export const roleIds = Object.keys(roles) as Role[]
 const defaultKey = 'muxu.agent-defaults.v2'
+const videoDefaultsVersion = 3
 const modelKey = 'muxu.service-models.v2'
 const customId = /^[a-zA-Z0-9][\w.:-]{0,127}$/
 const effortLabels = new Map(
@@ -57,7 +58,22 @@ function readMediaAgent(kind: MediaKind, agent?: MediaAgent, legacy = false): Me
   if (model !== undefined && (typeof model !== 'string' || !customId.test(model))) return fallback
   if (resolution !== undefined && (typeof resolution !== 'string' || !/^[\w.-]{1,20}$/.test(resolution)))
     return fallback
+  if (kind === 'video' && provider === 'comfyui' && !model) return defaultVideoAgent(resolution)
   return { provider, model, resolution, ...wanAcceleration(agent, kind) }
+}
+
+// Migrate the home screen presets only. Projects and completed take receipts
+// keep their original model. Later explicit selections survive a restart.
+function videoPreset(agent: MediaAgent | undefined, version?: number, legacy = false) {
+  const video = readMediaAgent('video', agent, legacy)
+  if (
+    (version ?? 0) < videoDefaultsVersion &&
+    video.provider === 'comfyui' &&
+    optionalWanModels.some((m) => m.id === video.model)
+  ) {
+    return defaultVideoAgent(video.resolution)
+  }
+  return video
 }
 
 // Read only role settings. Ignore unrelated data and never copy connection secrets into a project.
@@ -71,9 +87,9 @@ export function loadAgentDefaults(): AgentSettings {
     const stored = JSON.parse(current ?? localStorage.getItem('muxu.agent-defaults.v1') ?? 'null')
     simpleScenes = stored?.simpleScenes === true
     mediaAgents.image = readMediaAgent('image', stored?.mediaAgents?.image)
-    mediaAgents.video = readMediaAgent('video', stored?.mediaAgents?.video, !current)
+    mediaAgents.video = videoPreset(stored?.mediaAgents?.video, stored?.videoDefaultsVersion, !current)
     if (current && stored?.mediaAgents?.premiumVideo)
-      mediaAgents.premiumVideo = readMediaAgent('video', stored.mediaAgents.premiumVideo)
+      mediaAgents.premiumVideo = videoPreset(stored.mediaAgents.premiumVideo, stored.videoDefaultsVersion)
     for (const role of roleIds) {
       const provider = stored?.agents?.[role]
       if (!providerIds.includes(provider)) continue
@@ -96,6 +112,7 @@ export function saveAgentDefaults({ agents, agentOptions, mediaAgents, simpleSce
     JSON.stringify({
       agents,
       agentOptions,
+      videoDefaultsVersion,
       mediaAgents: {
         image: readMediaAgent('image', mediaAgents.image),
         video: readMediaAgent('video', mediaAgents.video),

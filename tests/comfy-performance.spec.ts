@@ -82,6 +82,7 @@ async function setup(page: Page, managed?: ComfyStatus['managed'], running = tru
   const open = async () => {
     await page.getByRole('button', { name: '本地工作区' }).click()
     await expect(page.getByRole('dialog', { name: '模型接入设置' })).toBeVisible()
+    await page.locator('summary').filter({ hasText: '其他本机视频模型' }).click()
   }
   await page.goto('/')
   await open()

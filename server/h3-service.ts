@@ -1,10 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
-import { isAbsolute, join, normalize } from 'node:path'
+import { closeSync, lstatSync, mkdirSync, openSync } from 'node:fs'
+import { join } from 'node:path'
+import { detectH3Profile } from '../scripts/h3-profile.ts'
 import { componentRoot } from './component-root.ts'
 import { comfyEnvironment } from './comfy-service.ts'
 import { ComfyMemory } from './comfy-memory.ts'
-import { h3Files } from './h3-workflow.ts'
 
 export const h3Port = 8191
 let managed: ChildProcess | undefined
@@ -21,40 +21,7 @@ export function isManagedH3(port: number) {
 // Only the existing default Comfy Desktop installation is eligible for
 // launching. Never accept a path to Python, YAML, model or node from HTTP.
 export function h3Profile() {
-  const { LOCALAPPDATA, APPDATA } = process.env
-  if (!componentRoot || !LOCALAPPDATA || !APPDATA || !isAbsolute(LOCALAPPDATA) || !isAbsolute(APPDATA)) return
-  const base = join(LOCALAPPDATA, 'Comfy-Desktop')
-  const cwd = join(base, 'ComfyUI-Installs', 'ComfyUI', 'ComfyUI')
-  const python = join(cwd, '.venv', 'Scripts', 'python.exe')
-  const models = join(base, 'ComfyUI-Shared', 'models')
-  const configs = join(APPDATA, 'Comfy Desktop', 'instance-model-paths')
-  try {
-    for (const path of [python, join(cwd, 'main.py'), join(cwd, 'comfy_extras', 'nodes_minimax_h3.py')]) {
-      if (!lstatSync(path).isFile() || realpathSync(path).toLowerCase() !== path.toLowerCase()) return
-    }
-    // Reject partial model downloads. These are the four INT8/Turbo release
-    // file sizes; the audio VAE is deliberately not required for silent I2V.
-    for (const [folder, name, size] of [
-      ['diffusion_models', h3Files.unet, 20_970_379_616],
-      ['text_encoders', h3Files.clip, 15_687_142_551],
-      ['vae', h3Files.vae, 2_811_065_184],
-      ['loras', h3Files.turbo, 1_956_193_000],
-    ] as const) {
-      const stat = lstatSync(join(models, folder, name))
-      if (!stat.isFile() || stat.size !== size) return
-    }
-    for (const filename of readdirSync(configs).sort()) {
-      if (!/^inst-\d+\.yaml$/i.test(filename)) continue
-      const config = join(configs, filename)
-      const stat = lstatSync(config)
-      if (!stat.isFile() || stat.size > 128 * 1024) continue
-      const yaml = readFileSync(config, 'utf8')
-      const root = /^\s*base_path:\s*['"]?([^'"\r\n]+)['"]?\s*$/m.exec(yaml)?.[1]
-      if (root && normalize(root).toLowerCase() === models.toLowerCase()) return { cwd, python, config }
-    }
-  } catch {
-    // Desktop or one of its model components has not yet been installed.
-  }
+  return componentRoot ? detectH3Profile() : undefined
 }
 
 export function h3Args(config: string, root: string) {

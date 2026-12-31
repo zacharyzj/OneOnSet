@@ -9,6 +9,21 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
+assert.equal(process.platform, 'win32')
+const mode = process.argv[2] ?? 'h3'
+// The default video service reuses Comfy Desktop. Do not install the
+// portable runtime or fetch a different video model if H3 is unavailable.
+if (mode === 'h3' || mode === 'video') {
+  const { detectH3Profile } = await import('./h3-profile.ts')
+  if (!detectH3Profile())
+    throw Error(
+      '未找到默认目录中的 Comfy Desktop、MiniMax H3 节点、模型路径配置或四份 INT8 Turbo 权重。' +
+        '请按 docs/local-video-iterations.md 配置，或自行启动 H3 服务后在 OneOnSet 刷新状态。',
+    )
+  console.log('已检测到本机 MiniMax H3 INT8 Turbo。可在 OneOnSet 启动 H3 服务，默认端口 8191。')
+  process.exit(0)
+}
+
 const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../.local/', import.meta.url))
 const home = join(root, 'ComfyUI_windows_portable')
@@ -190,8 +205,6 @@ async function download(path, size, hash, source) {
   return target
 }
 
-assert.equal(process.platform, 'win32')
-const mode = process.argv[2] ?? 'video'
 const { imageFiles, cppEncoder } = await import('./comfy-image-files.mjs')
 const soundVideoFiles = [
   encoder,
@@ -215,7 +228,7 @@ const soundVideoFiles = [
 const groups = {
   s2v: soundVideoFiles,
   runtime: [],
-  video: videoFiles,
+  '5b': videoFiles,
   '14b': video14Files,
   lightx2v: [...video14Files, ...lightFiles],
   ...imageFiles,
@@ -276,4 +289,4 @@ else if (mode === 'runtime') console.log('ComfyUI 便携版运行环境已就绪
 else if (mode === 'sdcpp-encoder') console.log('C++ 生图所需的 Qwen 3 4B 编码器已校验。')
 else if (mode === 'lightx2v') console.log('A14B 与 LightX2V 4 步加速组件已校验。请在模型接入中刷新状态。')
 else if (mode === '14b') console.log('Wan 2.2 I2V A14B Q4_K_M 安装完成。请在队列空闲时重启本机 ComfyUI。')
-else console.log(mode === 'video' ? 'ComfyUI 与 Wan 2.2 5B 安装完成。' : 'ComfyUI 图片模型安装完成。')
+else console.log(mode === '5b' ? 'ComfyUI 与 Wan 2.2 5B 安装完成。' : 'ComfyUI 图片模型安装完成。')

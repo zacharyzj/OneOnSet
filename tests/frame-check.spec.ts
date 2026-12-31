@@ -40,7 +40,7 @@ async function setup(page: Page, mode: 'reframe' | 'metrics' | 'cloud') {
     models: {},
     media: {
       frameInspector: !cloud,
-      comfyui: { ...ready, model: 'wan2.2-ti2v-5b', images: { 'flux-2-klein-4b': ready } },
+      comfyui: { ...ready, model: 'minimax-h3-i2v-int8', images: { 'flux-2-klein-4b': ready } },
       customVideo: { ...ready, hasKey: true, model: settings.model, settings },
     },
   }

@@ -20,13 +20,20 @@ internal static class Acceptance
     {
         await web.ExecuteScriptAsync("document.querySelector('[title=生成设置]').click()");
         await Check(web, "document.querySelectorAll('dialog .agent-line select').length === 9");
+        // Check the actual initial selection before editing any settings, even offline.
+        await Check(web, @"(()=>{
+            const model = document.querySelector('dialog select[aria-label=视频生成模型]');
+            return model && !model.disabled && model.value === 'minimax-h3-i2v-int8' &&
+                model.selectedOptions[0].text.includes('MiniMax H3');
+        })()");
+        Program.Trace(create ? "H3Default create" : "H3Default reopen");
         // Only the first launch edits the settings. The second must load them from disk.
         string[][] settings = {
             new[] { "剧本编剧", "codex", "gpt-6.3-astra", "high" },
             new[] { "美术统筹", "harness", "deepseek-v4-pro", "max" },
             new[] { "分镜导演", "deepseek", "deepseek-flash", "off" },
             new[] { "图片生成", "comfyui", "flux-2-klein-4b" },
-            new[] { "视频生成", "comfyui", "wan2.2-ti2v-5b", "720p" }
+            new[] { "视频生成", "comfyui", "minimax-h3-i2v-int8", "720p" }
         };
         string[] suffixes = { "", "模型", "思考强度" };
         foreach (string[] row in settings)
@@ -45,14 +52,6 @@ internal static class Acceptance
                 await Check(web, field + ".value===" + expected);
             }
         }
-        // Inspect both choices without changing the saved 5B selection or starting a render.
-        await Check(web, @"(()=>{
-            const model = document.querySelector('dialog select[aria-label=视频生成模型]');
-            return !model.disabled && model.value === 'wan2.2-ti2v-5b' &&
-                [['wan2.2-ti2v-5b','5B'],['wan2.2-i2v-a14b-q4-k-m','A14B']].every(([id,label]) =>
-                    Array.from(model.options).some(o => !o.disabled && o.value === id && o.text.includes(label)));
-        })()");
-        Program.Trace(create ? "WanOptions create" : "WanOptions reopen");
         await web.ExecuteScriptAsync("document.querySelector('dialog button.primary').click()");
         await Check(web, "!document.querySelector('dialog')");
     }
@@ -101,8 +100,9 @@ internal static class Acceptance
                 headers:{'Content-Type':'application/json'},body:'{}'})).json()).value;
               const [status,sound]=await Promise.all([read('status'),read('sound-status')]);
               const local=status.media.comfyui;
-              window.componentCheck=[local.canStart || (local.ready && local.images['z-image-turbo'].ready &&
-                local.images['flux-2-klein-4b'].ready),sound.speech.ready,sound.sync.ready,sound.music.ready,
+              window.componentCheck=[!!(local.canStartH3 || local.videos?.['minimax-h3-i2v-int8']?.ready),
+                !!(local.canStart || (local.images['z-image-turbo'].ready && local.images['flux-2-klein-4b'].ready)),
+                sound.speech.ready,sound.sync.ready,sound.music.ready,
                 sound.latentsync.ready && sound.latentsync.segmented, sound.postprocess.upscale && sound.postprocess.interpolate]
             })()");
             await Check(web, "Array.isArray(window.componentCheck)");

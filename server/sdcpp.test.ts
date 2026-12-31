@@ -93,6 +93,7 @@ test('Wan 采样网格、专家步数、时长和画幅按项目约定生成，�
     { ...base, lightx2v: true },
     { ...fourteen, lowNoiseStrength: 0.5 },
     { ...base, h3Speech: 'bad' },
+    { ...base, model: undefined },
     { ...base, model: h3Model.id },
     { ...base, model: wanSoundModel.id },
   ]) {

@@ -12,7 +12,7 @@ export function StyleBadge({ theme }: { theme: Style }) {
   const example = examples.get(theme.name)
   if (!example || !presets.some((s) => s.name === theme.name && s.image === theme.image)) return null
   return (
-    <span className="style-badge" aria-hidden="true" title={'Wan 2.2 5B 简单场景建议 · ' + example}>
+    <span className="style-badge" aria-hidden="true" title={'简单场景建议 · ' + example}>
       适配简单场景
     </span>
   )
@@ -20,11 +20,8 @@ export function StyleBadge({ theme }: { theme: Style }) {
 
 export function StyleGuide() {
   return (
-    <small
-      className="style-guide"
-      title="带三角标记的风格建议先用 Wan 2.2 5B 试拍简单场景。悬停在角标上可查看镜头示例。"
-    >
-      Wan 2.2 5B 简单场景推荐
+    <small className="style-guide" title="带三角标记的风格适合试拍简单场景。悬停在角标上可查看镜头示例。">
+      简单场景推荐
     </small>
   )
 }
