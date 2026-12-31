@@ -1,6 +1,14 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test('美术和导演分别讨论资产与镜头，视频返工在单独确认后只提交当前镜头', async ({ page }) => {
+  await checkRetake(page, true)
+})
+
+test('新分镜缺少动作时码时，确认视频返工后仍需补计划，不投递画面或视频', async ({ page }) => {
+  await checkRetake(page, false)
+})
+
+async function checkRetake(page: Page, includeBlocking: boolean) {
   const art = { provider: 'antigravity', model: 'art-pro', effort: 'medium' }
   const director = { provider: 'codex', model: 'director-pro', effort: 'high' }
   const status = {
@@ -29,23 +37,42 @@ test('美术和导演分别讨论资产与镜头，视频返工在单独确认�
       description: '雾中传来汽笛声。',
       dialogue: '',
       seconds: 3,
+      blocking: {
+        source: '雾中传来汽笛声。',
+        entry: '渡轮码头空镜',
+        exit: '栈桥隐入雾中',
+        next: '林晚背对渡轮',
+        tempo: 'still',
+        beats: [],
+      },
     },
     {
       scene: '渡轮码头',
       characters: ['林晚'],
       camera: '中景平视',
-      description: '林晚回头望向渡轮。',
+      description: '林晚回头望向渡轮，开口喊话，随后闭唇。',
       dialogue: '林晚：船还没开！',
       seconds: 5,
+      blocking: {
+        source: '林晚回头望向渡轮。',
+        entry: '林晚背对渡轮',
+        exit: '林晚望向渡轮，双唇闭合',
+        tempo: 'natural',
+        beats: [
+          { kind: 'turn', at: 0.3, until: 1.1 },
+          { kind: 'speak', at: 1.3, until: 3.2 },
+        ],
+      },
     },
   ]
   const description = '林晚穿着深蓝色雨衣，袖口有银色反光条。'
   const camera = '由中景缓慢推向面部特写'
-  const videoPrompt = '一阵海风吹起衣摆，镜头平稳前移，最后一秒停在林晚的眼睛上。'
+  const videoPrompt =
+    '林晚回头望向渡轮，开口喊话后闭唇。海风吹起衣摆，镜头平稳前移，最后一秒停在林晚的眼睛上。'
   const replies = [
     { assets },
     { reply: '调整雨衣配色。', edits: [{ asset: 1, description }] },
-    { shots },
+    { shots: includeBlocking ? shots : shots.map(({ blocking: _, ...shot }) => shot) },
     {
       reviews: shots.map((_, i) => ({
         number: i + 1,
@@ -95,7 +122,9 @@ test('美术和导演分别讨论资产与镜头，视频返工在单独确认�
   await button('本地工作区').waitFor()
   await button('上传剧本').click()
   await button('粘贴文本').click()
-  await field('剧本原文').fill('第 1 集 海风\n场1 夜 外 渡轮码头\n△ 林晚回头望向渡轮。\n林晚：船还没开！')
+  await field('剧本原文').fill(
+    '第 1 集 海风\n场1 夜 外 渡轮码头\n△ 雾中传来汽笛声。\n△ 林晚回头望向渡轮。\n林晚：船还没开！',
+  )
   await page.getByTitle('生成设置').click()
   await field('美术统筹').selectOption(art.provider)
   await field('美术统筹模型').selectOption(art.model)
@@ -151,9 +180,15 @@ test('美术和导演分别讨论资产与镜头，视频返工在单独确认�
   await expect(button('确认生成')).toBeVisible()
   expect(renders).toHaveLength(0)
   await button('确认生成').click()
+  if (!includeBlocking) {
+    await expect(page.getByText(/投递前校验未通过。新分镜缺少动作与首尾状态计划/)).toBeVisible()
+    expect(renders).toHaveLength(0)
+    expect(textCalls).toHaveLength(6)
+    return
+  }
   await expect(page.getByText('模拟服务停止生成')).toBeVisible()
   expect(renders).toHaveLength(1)
   expect(renders[0]).toMatchObject({ path: '/api/video', provider: 'gemini', seconds: shots[1].seconds })
   expect(renders[0].prompt).toContain(videoPrompt)
   expect(textCalls).toHaveLength(6)
-})
+}
