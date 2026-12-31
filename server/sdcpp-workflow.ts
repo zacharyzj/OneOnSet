@@ -97,7 +97,13 @@ export function sdCompatible(input: SdInput) {
       (input.model === 'flux-2-klein-4b' && input.refs.length <= 2) ||
       (input.model === 'z-image-turbo' && !input.refs.length)
     )
-  if (input.s2v || input.h3Speech !== undefined || input.lowNoiseStrength !== undefined || input.endFrame)
+  if (
+    input.s2v ||
+    input.h3Native ||
+    input.h3Speech !== undefined ||
+    input.lowNoiseStrength !== undefined ||
+    input.endFrame
+  )
     return false
   if (input.model === wan14Model.id) return !!input.frame
   return (!input.model || input.model === wanModel.id) && !input.lightx2v

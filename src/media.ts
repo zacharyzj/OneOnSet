@@ -46,7 +46,7 @@ export const h3Model = {
   resolutions: ['480p', '576p', '720p'],
 } satisfies VideoModel
 export const h3Inputs =
-  '本机图生视频 · 8 步 · 24 fps。480p 适合试镜，常规镜头建议 576p，精品镜头可试 720p。分辨率越高，耗时通常越长。H3 使用首帧和文字提示，可指定尾帧，也可用画内配音引导。输出视频不嵌入声音，不传骨骼。'
+  '本机图生视频 · 8 步 · 24 fps。480p 适合试镜，常规镜头建议 576p，精品镜头可试 720p。分辨率越高，耗时通常越长。H3 使用首帧和文字提示，可指定尾帧，可生成原生对白，也可用画内配音引导。仅原生模式在视频内保留声音，不传骨骼。'
 export function h3EndIssue(status: ComfyModelStatus | undefined, audio = false) {
   if (!status?.h3Last) return '本机 MiniMax H3 未检测到 last_frame。请更新服务或移除本镜尾帧。'
   if (audio && !status.h3LastAudio) return '指定尾帧和配音引导需要同一个 H3 服务同时支持。请关闭其中一项。'

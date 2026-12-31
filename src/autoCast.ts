@@ -4,7 +4,7 @@ import type { DialogueLine } from './voiceTurns.ts'
 
 // Only use the project's written casting cues. No recording, model call or
 // speaker identity is inferred from a face. Regional accents require a cue.
-function preset(description:string, line:string,used:Set<string>) {
+export function preset(description:string, line:string,used:Set<string>) {
   const older=/嬷嬷|奶奶|婆婆|爷爷|祖母|祖父|老[年人妇者妪翁]|年[迈长]|苍老|[六七八九]十岁|\b(?:elderly|aged|grandmother|grandfather)\b/i.test(description)
   const soft=/温柔|温和|轻柔|沉静|柔和|\b(?:gentle|soft)\b/i.test(description)
   const female=/女|嬷嬷|奶奶|婆婆|祖母|母亲|姐姐|妹妹|姑娘|老妇|老妪|\b(?:female|woman|girl|grandmother)\b/i.test(description)

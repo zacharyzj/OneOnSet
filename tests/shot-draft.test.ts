@@ -54,3 +54,32 @@ test('只改表演要求不会重置新增的角色或已有首帧，修改预�
   assert.equal(next.keyFrame, 'last')
   assert.equal(next.framesOutdated, true)
 })
+
+test('补齐模型遗漏的计划时刻，合并时保留已有片段并拒绝截断动作或覆盖另一份计划', () => {
+  const shot: Shot = {
+    ...base,
+    needsBlocking: true,
+    video: new Blob(['old']),
+    videoPrompt: 'previous',
+    keyFrame: 'old-frame',
+  }
+  const blocking: NonNullable<Shot['blocking']> = {
+    source: base.description,
+    entry: '岸边',
+    exit: '码头',
+    tempo: 'natural',
+    beats: [{ kind: 'walk', at: 0.2, until: 3.5 }],
+  }
+  const result = applyShotDraft(shot, { ...shot, blocking }, shot)
+  assert.deepEqual(result.blocking, blocking)
+  assert.equal(result.needsBlocking, undefined)
+  assert.equal(result.videoPrompt, undefined)
+  assert.equal(result.video, shot.video)
+  assert.ok(result.videoOutdated && result.framesOutdated)
+  assert.equal(applyShotDraft(result, structuredClone(result), result), result)
+  assert.throws(() => applyShotDraft(result, { ...result, seconds: 3 }, result), /时刻/)
+  assert.throws(
+    () => applyShotDraft(shot, { ...shot, blocking: { ...blocking, exit: '渡口' } }, result),
+    /已被更新/,
+  )
+})

@@ -21,6 +21,7 @@ export type MediaRequest = {
   h3End?: unknown
   s2v?: unknown
   h3Speech?: unknown
+  h3Native?: unknown
   localRun?: unknown
 }
 
@@ -30,6 +31,15 @@ export function checkedMedia(kind: MediaKind, request: MediaRequest) {
   const { provider = 'gemini', model = '', resolution = '' } = request
   if (request.localRun !== undefined && (kind !== 'video' || provider !== 'comfyui'))
     throw Error('本机视频任务仅适用于 ComfyUI。')
+  if (
+    request.h3Native !== undefined &&
+    (request.h3Native !== true ||
+      kind !== 'video' ||
+      provider !== 'comfyui' ||
+      model !== h3Model.id ||
+      request.h3Speech !== undefined)
+  )
+    throw Error('原生对白仅适用于本机 H3，不能同时使用配音引导。')
   if (
     request.h3Speech !== undefined &&
     (kind !== 'video' ||

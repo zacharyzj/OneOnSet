@@ -3,7 +3,9 @@
 // Resolution defaults to 480p. Change the trial name for each sampling size.
 // Optional "endFrame":"end" uses end.png as the independent end reference.
 // Optional "speech":"line" guides motion with line.wav. The MP4 itself stays silent.
+// Optional nativeVoice:true decodes H3 sound, mutually exclusive with speech.
 // The default is offline validation. Re-run --render with the same JSON to retrieve an interrupted job.
+import { trialPlan } from './planned-shot.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, linkSync, lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -42,11 +44,22 @@ if (
   Array.isArray(config) ||
   Object.keys(config).some(
     (key) =>
-      !['frame', 'endFrame', 'ratio', 'resolution', 'seconds', 'prompt', 'seed', 'speech'].includes(key),
+      ![
+        'frame',
+        'endFrame',
+        'ratio',
+        'resolution',
+        'seconds',
+        'prompt',
+        'seed',
+        'speech',
+        'nativeVoice',
+        'story',
+      ].includes(key),
   )
 )
   throw Error(
-    'H3 试验仅接受 frame、ratio、resolution、seconds、prompt、seed，以及可选的 endFrame 和 speech。',
+    'H3 试验仅接受 frame、ratio、resolution、seconds、prompt、seed，以及可选的 endFrame、speech、nativeVoice 和 story。',
   )
 const { frame, endFrame, ratio = '9:16', resolution = '480p', seconds = 3, prompt, seed, speech } = config
 if (typeof ratio !== 'string') throw Error('请填写有效的画面比例，例如 9:16。')
@@ -73,6 +86,9 @@ function readSpeech(prefix) {
   const wav = read(join(dir, prefix + '.wav'), 1024 ** 2)
   return checkedSpeech(wav.toString('base64'), seconds, 'H3')
 }
+const nativeVoice = config.nativeVoice
+if (nativeVoice !== undefined && (nativeVoice !== true || speech !== undefined))
+  throw Error('nativeVoice 只能填 true，且不能和 speech 同时使用。')
 const h3Speech = speech === undefined ? undefined : readSpeech(speech)
 const request = {
   model: h3Model.id,
@@ -83,6 +99,7 @@ const request = {
   frame: { mime_type: 'image/png', data: png.toString('base64') },
   ...(end ? { endFrame: { mime_type: 'image/png', data: end.toString('base64') } } : {}),
   ...(h3Speech ? { h3Speech } : {}),
+  ...(nativeVoice ? { h3Native: true } : {}),
 }
 
 // Check both the graph built offline and the actual graph returned on recovery.
@@ -103,6 +120,19 @@ function profile(workflow) {
       : guide?.class_type !== 'MiniMaxH3ImageToVideo' || inputs('LoadAudio')
   )
     throw Error('H3 工作流与本次试验的语音引导设置不符。')
+  const mix = source(inputs('CreateVideo')?.audio)
+  const decode = source(mix?.inputs.audio)
+  if (
+    nativeVoice
+      ? mix?.class_type !== 'TrimAudioDuration' ||
+        mix.inputs.duration !== seconds ||
+        mix.inputs.start_index !== 0 ||
+        decode?.class_type !== 'VAEDecodeAudio' ||
+        source(decode.inputs.vae)?.inputs.vae_name !== h3AudioVae ||
+        source(decode.inputs.samples)?.class_type !== 'SamplerCustomAdvanced'
+      : inputs('CreateVideo')?.audio !== undefined
+  )
+    throw Error('H3 原生音轨与当前工作流或剪辑时长不符。')
   const fps = inputs('CreateVideo')?.fps
   const steps = inputs('BasicScheduler')?.steps
   const sample = inputs('MiniMaxH3ImageToVideo')
@@ -140,10 +170,9 @@ function profile(workflow) {
     sample?.prompt !== prompt ||
     inputs('UNETLoader')?.unet_name !== h3Files.unet ||
     inputs('LoraLoaderModelOnly')?.lora_name !== h3Files.turbo ||
-    inputs('CreateVideo').audio !== undefined ||
     inputs('RandomNoise')?.noise_seed !== seed
   )
-    throw Error('工作流与 H3 无声视频试验参数不符。')
+    throw Error('工作流与 H3 视频试验参数不符。')
   return {
     model: request.model,
     resolution: request.resolution,
@@ -155,7 +184,7 @@ function profile(workflow) {
     steps,
     sampledFrames,
     frames,
-    audio: false,
+    audio: !!nativeVoice,
     ...(end ? { endFrame: true, trimGuide: !!trim } : {}),
     ...(h3Speech ? { speechGuide: true } : {}),
   }
@@ -170,6 +199,7 @@ const settings = profile(
     resolution,
     seconds,
     seed,
+    nativeVoice,
     ...(h3Speech ? { audio: 'line.wav' } : {}),
   }),
 )
@@ -193,7 +223,9 @@ if (
   (!previous?.recipe?.outputHash || sha(read(outputFile, 128 * 1024 ** 2)) !== previous.recipe.outputHash)
 )
   throw Error('同名 MP4 无法通过原任务的摘要校验，已保留原文件。')
-const trial = { name, settings, seconds, ratio, seed, fingerprint, inputs }
+// Never let a newer prompt or an unavailable draft strand a reserved job.
+const story = previous ? previous.story : await trialPlan(dir, config, inputs, h3Speech)
+const trial = { name, settings, seconds, ratio, seed, fingerprint, inputs, ...(story ? { story } : {}) }
 if (!option) console.log(JSON.stringify({ validated: true, ...trial, existing, priorState: previous?.state }))
 else await render()
 
@@ -256,10 +288,14 @@ async function render() {
     } while (result.state === 'pending')
     if (!result.video) throw Error(result.detail + ' 已保留记录，未重复提交。')
   } else {
-    const status = (await comfyStatus(signal, undefined, !!h3Speech, !!end)).videos?.[request.model]
+    const status = (await comfyStatus(signal, undefined, !!h3Speech, !!end, nativeVoice)).videos?.[
+      request.model
+    ]
     if (!status?.ready || !ports.includes(status.port))
       throw Error(status?.detail || '未检测到已运行的本机 H3 服务，请检查 8191、8000 或 8188 端口。')
     if (end && !status.h3Last) throw Error('当前 H3 实例未提供 last_frame 输入，未提交任务。')
+    if (nativeVoice && !(end ? status.h3LastNative : status.h3Native))
+      throw Error('当前 H3 端口不支持原生对白，请保留计划、填写 story.guidedReason 并改用配音引导。')
     if (h3Speech && status.h3Audio !== true)
       throw Error('当前 H3 实例缺少语音引导节点或音频 VAE，未提交任务。')
     await idle(status.port, signal)
@@ -276,6 +312,7 @@ async function render() {
     recipe?.fingerprint !== fingerprint ||
     recipe.inputs?.frame !== inputs.frame ||
     recipe.inputs?.endFrame !== inputs.endFrame ||
+    !!recipe.h3Native !== !!nativeVoice ||
     recipe.inputs?.speech !== inputs.speech ||
     recipe.outputHash !== sha(bytes) ||
     !ports.includes(port) ||

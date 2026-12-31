@@ -525,3 +525,56 @@ test('H3 命令行试拍离线验证首尾帧与配音摘要，不提交任务�
   assert.notEqual(run({ endFrame: '../last' }).status, 0)
   assert.equal(existsSync(join(home, 'offline-frame.receipt.json')), false)
 })
+
+function native() {
+  const nodes = guided()
+  nodes.VAEDecodeAudio = { input: { required: { samples: ['LATENT'], vae: ['VAE'] } } }
+  nodes.TrimAudioDuration = {
+    input: { required: { audio: ['AUDIO'], start_index: ['FLOAT'], duration: ['FLOAT'] } },
+  }
+  nodes.CreateVideo.input.optional = { audio: ['AUDIO'] }
+  return nodes
+}
+
+test('H3 原生对白只解码联合采样结果，按交付帧数裁声，禁止叠加干声', async (t) => {
+  for (const seconds of [3, 4, 5]) {
+    const graph = h3Workflow({ ...sample, seconds, nativeVoice: true, endImage: 'end.png', trimGuide: true })
+    assert.deepEqual(graph['91'].inputs.audio, ['303', 0])
+    assert.deepEqual(graph['303'].inputs, { audio: ['302', 0], start_index: 0, duration: seconds })
+    assert.equal(graph['301'].inputs.vae_name, h3AudioVae)
+    assert.deepEqual(graph['302'].inputs, { vae: ['301', 0], samples: ['14', 0] })
+    assert.ok(!Object.values(graph).some((n) => n.class_type === 'LoadAudio'))
+    assert.equal(graph['130']?.inputs.frame_idx, seconds * 24 - 1)
+  }
+  assert.throws(() => h3Workflow({ ...sample, nativeVoice: true, audio: 'guide.wav' }), /不能同时/)
+  const ctx = mock(t)
+  const refs = [{ type: 'image' as const, name: '首图', data: 'data:image/png;base64,' + frame.data }]
+  const invoke = (options = {}) =>
+    generateVideo(shot.prompt, refs, shot.ratio, shot.seconds, {}, signal, {
+      provider: 'comfyui',
+      model: h3Model.id,
+      h3Native: true,
+      ...options,
+    })
+  await assert.rejects(invoke({ h3Speech: 'bad' }), /不能同时/)
+  await assert.rejects(invoke({ provider: 'gemini' }), /原生对白/)
+  await assert.rejects(invoke({ model: wanModel.id }), /原生对白/)
+  await assert.rejects(invoke({ h3Native: 'false' }), /原生对白/)
+  await assert.rejects(invoke(), /原生对白/)
+  ctx.services['8191'].MiniMaxH3ImageToVideo.input.optional!.last_frame = ['IMAGE']
+  ctx.services['8188'] = native()
+  const status = (await comfyStatus()).videos?.[h3Model.id]
+  assert.ok(status?.h3Native && status.h3Last && !status.h3LastNative)
+  await assert.rejects(comfyVideo({ ...shot, h3Native: true, endFrame: frame }, signal), /同一端口/)
+  assert.equal(ctx.uploads.length, 0)
+  const localRun = { id: randomUUID(), seed: 412 }
+  await invoke({ localRun })
+  const result = await localVideoStatus({ id: localRun.id }, signal)
+  assert.equal(result.state, 'done')
+  assert.equal(result.port, 8188)
+  assert.equal(result.recipe?.h3Native, true)
+  assert.equal(result.recipe?.inputs.speech, undefined)
+  assert.deepEqual(ctx.graphs[0]['91'].inputs.audio, ['303', 0])
+  await assert.rejects(invoke({ localRun, h3Native: undefined }), /绑定/)
+  assert.equal(ctx.graphs.length, 1)
+})

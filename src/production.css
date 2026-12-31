@@ -580,6 +580,37 @@
   margin-top: 5px;
   width: 100%;
 }
+.pr-blocking {
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  min-width: 0;
+  container-type: inline-size;
+}
+.pr-blocking summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.pr-blocking[open] summary {
+  margin-bottom: 12px;
+}
+.pr-beat {
+  display: grid;
+  align-items: end;
+  grid-template-columns: minmax(115px, 1.25fr) repeat(2, minmax(86px, 1fr)) auto;
+  gap: 8px;
+}
+.pr-beat .pr-word {
+  grid-column: 1/-1;
+}
+@container (max-width: 410px) {
+  .pr-blocking .pr-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pr-beat {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .pr-form textarea {
   resize: vertical;
   line-height: 1.6;

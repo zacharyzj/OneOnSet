@@ -15,6 +15,7 @@ export const h3AudioNodes = ['LoadAudio', 'MiniMaxH3AddGuide']
 
 type Input = {
   audio?: string
+  nativeVoice?: boolean
   endImage?: string
   trimGuide?: boolean
   image: string
@@ -57,6 +58,7 @@ export function h3Dimensions({
 export function h3Workflow({
   image,
   audio,
+  nativeVoice,
   endImage,
   trimGuide,
   prefix,
@@ -75,6 +77,7 @@ export function h3Workflow({
     (typeof endImage !== 'string' || !/^[\w-]{1,128}\.(png|jpe?g|webp)$/.test(endImage))
   )
     throw Error('H3 指定尾帧需要有效的本机图片文件名。')
+  if (nativeVoice && audio !== undefined) throw Error('H3 原生对白不能同时使用配音引导。')
   if (audio !== undefined && (typeof audio !== 'string' || !/^[-\w]{1,128}\.wav$/.test(audio)))
     throw Error('H3 配音引导需要有效的本机 WAV 文件名。')
   const frames = seconds * 24
@@ -170,6 +173,17 @@ export function h3Workflow({
       },
     }
     graph['16'].inputs.conditioning = ['127', 0]
+  }
+  if (nativeVoice) {
+    // Decode the joint sample, trimming the same padding as ImageFromBatch.
+    // A guide conditions movement only and must never take this branch.
+    graph['301'] = { class_type: 'VAELoader', inputs: { vae_name: h3AudioVae } }
+    graph['302'] = { class_type: 'VAEDecodeAudio', inputs: { samples: ['14', 0], vae: ['301', 0] } }
+    graph['303'] = {
+      class_type: 'TrimAudioDuration',
+      inputs: { audio: ['302', 0], start_index: 0, duration: seconds },
+    }
+    graph['91'].inputs.audio = ['303', 0]
   }
   if (endImage && trimGuide && frames < length) {
     // The native last_frame conditions the padded 17k+5 grid. Also condition

@@ -68,7 +68,7 @@ function scripts(data: unknown) {
           Number.isFinite(s.seconds),
       )
       for (const k of ['firstFrame', 'keyFrame', 'wanEndFrame', 'h3EndFrame']) image(s[k])
-      for (const take of [s, s.alternative, s.lastApproved]) {
+      for (const take of [s, s.alternative, s.lastApproved, s.nativeTrial]) {
         if (!take) continue
         row(take)
         if (take.capture !== undefined) check(validSourceData(take.capture))

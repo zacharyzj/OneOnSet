@@ -22,6 +22,7 @@ export type VideoInput = {
   lowNoiseStrength?: number
   s2v?: SoundInput
   h3Speech?: string
+  h3Native?: boolean
   localRun?: unknown
   wanAttention?: WanAttention
   // For local CLI experiments. Never copied from HTTP request data.
@@ -82,6 +83,7 @@ export function describeLocalVideo(input: VideoInput, seed: number) {
     poseStrength: input.s2v?.poseStrength ?? 0,
     frameType: input.frame?.mime_type,
     endFrameType: input.endFrame?.mime_type,
+    ...(input.h3Native ? { h3Native: true } : {}),
     inputs,
   }
   return { ...recipe, fingerprint: sha(inputIdentity(recipe)) }

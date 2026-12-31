@@ -89,10 +89,15 @@ export function TakeDetails({
           ['当前', shot],
           ['候选', shot.alternative],
           ['上次通过', shot.lastApproved],
+          ['回退前原生试拍', shot.nativeTrial],
         ] as const
       ).map(([name, v]) => {
         if (
           !v?.video ||
+          (name === '回退前原生试拍' &&
+            [shot, shot.alternative].some(
+              (t) => t?.video === v.video || (v.renderRun?.id && t?.renderRun?.id === v.renderRun.id),
+            )) ||
           (name === '上次通过' &&
             (v.video === shot.alternative?.video ||
               (v.renderRun?.id && v.renderRun.id === shot.alternative?.renderRun?.id)))
@@ -116,7 +121,13 @@ export function TakeDetails({
                   info.fps && info.fps + ' fps',
                   info.frames && info.frames + ' 帧',
                   info.model === h3Model.id &&
-                    (info.audio ? '配音引导' : info.audio === false ? '仅图文' : undefined),
+                    (info.nativeVoice
+                      ? '原生对白'
+                      : info.audio
+                        ? '配音引导'
+                        : info.audio === false
+                          ? '仅图文'
+                          : undefined),
                   info.continued && '接前镜尾帧',
                   info.end && '指定尾帧',
                   info.engine === 'sdcpp'
@@ -136,6 +147,11 @@ export function TakeDetails({
                   .filter(Boolean)
                   .join(' · ')}
             </p>
+            {v.voiceTake && (
+              <small>
+                {v.voiceTake.plan.reason} · {v.voiceTake.fault || v.voiceTake.warning || '请在成片验收中听审'}
+              </small>
+            )}
             {edit && (
               <small>
                 从底片第 {edit.first + 1} 帧起保留 {edit.count} 帧{edit.superres ? ' · 已超分' : ''}

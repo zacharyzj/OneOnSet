@@ -8,6 +8,7 @@ import { hasVisibleSpeech } from './wanSound.ts'
 import type { ComfyProfile, WanBackend } from './comfyPerformance.ts'
 
 type Recipe = {
+  h3Native?: boolean
   fingerprint: string
   workflowHash: string
   outputHash?: string
@@ -51,6 +52,10 @@ export type RenderRun = {
   ratio: string
   seconds: number
   h3Audio?: boolean
+  h3Native?: boolean
+  voicePlan?: import('./voiceRoute.ts').VoicePlan
+  // During a retake the displayed MP4 keeps its old track until commit.
+  pendingGuide?: Shot['dubbing']
   h3Continued?: boolean
   motionFrames?: 5 | 13
   voiceTurns?: { name: string; voice: string; voiceVersion?: string }[]
@@ -148,6 +153,7 @@ export function snapshot(s: Shot): Partial<Shot> {
     videoWanCue,
     videoWanEnd,
     videoH3End,
+    voiceTake,
     videoLightx2v,
     renderRun,
     capture,
@@ -175,6 +181,7 @@ export function snapshot(s: Shot): Partial<Shot> {
     videoWanCue,
     videoWanEnd,
     videoH3End,
+    voiceTake,
     videoLightx2v,
     renderRun,
     capture,
@@ -195,6 +202,7 @@ export function snapshot(s: Shot): Partial<Shot> {
 }
 export function assess(s: Shot, vision: boolean): Shot['takeState'] {
   const review = s.quality?.review
+  if (s.voiceTake?.fault) return 'rejected'
   if (review?.verdict === 'reject' || s.timing?.state === 'rejected') return 'rejected'
   if (
     !s.quality?.samples ||
@@ -205,6 +213,8 @@ export function assess(s: Shot, vision: boolean): Shot['takeState'] {
     review?.verdict === 'uncertain'
   )
     return 'uncertain'
+  // A visual reviewer cannot approve pronunciation or the recorded speaker.
+  if (s.voiceTake?.plan.route === 'native') return 'uncertain'
   if (!vision || review?.verdict !== 'pass') return 'uncertain'
   return 'approved'
 }
@@ -245,7 +255,7 @@ export function acceptTake(original: Shot, candidate: Shot) {
     seed: run.seed,
     model: run.model,
     state: candidate.takeState,
-    reason: run.reason || candidate.quality?.review?.summary,
+    reason: run.reason || candidate.voiceTake?.fault || candidate.quality?.review?.summary,
   }
   const takeHistory = [...(original.takeHistory ?? []).filter((t) => t.id !== run.id), record].slice(-20)
   const approved = original.takeState === 'approved' ? snapshot(original) : original.lastApproved

@@ -52,6 +52,13 @@ async function receipt(data: unknown) {
   if (nested) {
     if (
       recipe.model !== h3Model.id ||
+      (recipe.h3Native !== undefined && recipe.h3Native !== true) ||
+      (recipe.h3Native === true
+        ? inputs.speech !== undefined ||
+          !isLink(graphInput(g, '91', 'CreateVideo').audio, '303') ||
+          !isLink(graphInput(g, '303', 'TrimAudioDuration').audio, '302') ||
+          !isLink(graphInput(g, '302', 'VAEDecodeAudio').samples, '14')
+        : graphInput(g, '91', 'CreateVideo').audio !== undefined) ||
       recipe.seed !== seed ||
       r.seed !== seed ||
       !isDigest(recipe.fingerprint) ||
@@ -118,6 +125,7 @@ async function receipt(data: unknown) {
     endFrameHash,
     outputHash: recipe.outputHash,
     audio: nested ? !!inputs.speech : undefined,
+    ...(nested && recipe.h3Native ? { nativeVoice: true } : {}),
     workflowHash: isDigest(recipe.workflowHash) ? recipe.workflowHash : undefined,
   }
   return validSourceData(capture) ? { name: r.name, capture } : undefined

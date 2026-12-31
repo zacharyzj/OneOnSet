@@ -36,11 +36,12 @@ import {
 } from './review.ts'
 import { useReviewPlayback, useSourceKey, type Source } from './useReviewPlayback.ts'
 import { ReviewNotes } from './ReviewNotes.tsx'
+import { EpisodeDelivery } from './EpisodeDelivery.tsx'
 import { ListenPanel } from './ListenPanel.tsx'
 import './review.css'
 
-type Mode = 'shot' | 'film' | 'listen'
-const modes = { shot: '镜头对比', film: '成片对比', listen: '整片听审' }
+type Mode = 'shot' | 'film' | 'listen' | 'check'
+const modes = { shot: '镜头对比', film: '成片对比', listen: '整片听审', check: '成片验收' }
 type Props = {
   episode: Episode
   initial: number
@@ -167,7 +168,8 @@ export function ReviewRoom({ episode, initial, enabled, locked, recent, save, cl
   const [error, warn] = useState('')
   const [linking, link] = useState<ReviewSide>()
   const shot = mode === 'shot',
-    listen = mode === 'listen'
+    listen = mode === 'listen',
+    check = mode === 'check'
   const chosen = episode.shots[index]
   const map = useMemo(() => cutMap(episode), [episode.shots])
   const offset = map[index - 1]?.end ?? 0
@@ -178,7 +180,7 @@ export function ReviewRoom({ episode, initial, enabled, locked, recent, save, cl
       ? undefined
       : (options.find((v) => v.id === bSlot && v !== aTake) ?? options.find((v) => v !== aTake))
   const a = shot ? aTake?.source : primary
-  const b = shot ? bTake?.source : listen ? undefined : secondary
+  const b = shot ? bTake?.source : listen || check ? undefined : secondary
   const stateA = useSourceKey(a),
     stateB = useSourceKey(b)
   const keyA = stateA?.key,
@@ -289,7 +291,13 @@ export function ReviewRoom({ episode, initial, enabled, locked, recent, save, cl
     const length = which === 'A' ? duration : right.duration
     const old = which === 'A' ? oldA : oldB
     if (!key || !canBind(map, length)) return
-    saveFilm({ key, duration: length, heard: old?.duration === length ? old.heard : [], map })
+    saveFilm({
+      key,
+      duration: length,
+      checks: old?.checks,
+      heard: old?.duration === length ? old.heard : [],
+      map,
+    })
     link(undefined)
   }
   function pickVersion(side: ReviewSide, value: string) {
@@ -425,7 +433,7 @@ export function ReviewRoom({ episode, initial, enabled, locked, recent, save, cl
             </button>
           )}
         </nav>
-        <div className="rv-body">
+        <div className={check ? 'rv-checks' : 'rv-body'}>
           <main className="rv-stage">
             {shot && (
               <div className="rv-line rv-shots">
@@ -467,9 +475,9 @@ export function ReviewRoom({ episode, initial, enabled, locked, recent, save, cl
                 )}
               </div>
             )}
-            <div className={'rv-sources' + (listen ? ' solo' : '')}>
+            <div className={'rv-sources' + (listen || check ? ' solo' : '')}>
               {versionRow('A')}
-              {!listen && versionRow('B')}
+              {!listen && !check && versionRow('B')}
             </div>
             {linking && (
               <div className="rv-caution">
@@ -478,7 +486,26 @@ export function ReviewRoom({ episode, initial, enabled, locked, recent, save, cl
                 <button onClick={() => link(undefined)}>取消</button>
               </div>
             )}
-            <div className={'rv-screens' + (compare ? ' pair' : '') + (listen ? ' blind' : '')}>
+            {check && a && keyA && aBound && (
+              <EpisodeDelivery
+                episode={episode}
+                record={currentEntry}
+                map={aBound}
+                locked={!canWrite}
+                file={a.file}
+                save={saveFilm}
+              />
+            )}
+            {check && (!a || !aBound) && (
+              <small>
+                选择要交付的 A
+                版文件，确认分镜和切点。原速复查动作、每个切点与三个整片项目后，才能另存已验收版。
+              </small>
+            )}
+            <div
+              style={check ? { display: 'none' } : undefined}
+              className={'rv-screens' + (compare ? ' pair' : '') + (listen ? ' blind' : '')}
+            >
               <div className="rv-screen">
                 <video aria-label="A 版视频" {...left.props} {...player.events} />
                 {(!a || listen) && (
@@ -508,7 +535,7 @@ export function ReviewRoom({ episode, initial, enabled, locked, recent, save, cl
                 使用最近导出
               </button>
             )}
-            {!listen && (
+            {!listen && !check && (
               <div className="rv-line rv-options">
                 {compare && (
                   <>
@@ -570,7 +597,7 @@ export function ReviewRoom({ episode, initial, enabled, locked, recent, save, cl
                 </select>
               </div>
             )}
-            <div className="rv-timeline">
+            <div style={check ? { display: 'none' } : undefined} className="rv-timeline">
               <input
                 type="range"
                 aria-label="审片进度"
@@ -664,28 +691,30 @@ export function ReviewRoom({ episode, initial, enabled, locked, recent, save, cl
             )}
             {locked && <small>制作任务进行中，暂时只能回看记录。</small>}
           </main>
-          <ReviewNotes
-            key={mode}
-            book={book}
-            save={persist}
-            scope={shot ? 'shot' : 'film'}
-            listen={listen}
-            disabled={!canWrite || !ready}
-            map={map}
-            focus={index}
-            alignment={modeSync}
-            unmapped={player.unmapped}
-            a={{ name: shot ? (a?.label ?? '镜头') : '成片', duration, key: keyA, map: aBound }}
-            b={
-              b
-                ? { name: shot ? b.label : '成片', duration: right.duration, key: keyB, map: bBound }
-                : undefined
-            }
-            read={player.read}
-            seek={player.seek}
-            pause={player.pause}
-            goShot={goShot}
-          />
+          {!check && (
+            <ReviewNotes
+              key={mode}
+              book={book}
+              save={persist}
+              scope={shot ? 'shot' : 'film'}
+              listen={listen}
+              disabled={!canWrite || !ready}
+              map={map}
+              focus={index}
+              alignment={modeSync}
+              unmapped={player.unmapped}
+              a={{ name: shot ? (a?.label ?? '镜头') : '成片', duration, key: keyA, map: aBound }}
+              b={
+                b
+                  ? { name: shot ? b.label : '成片', duration: right.duration, key: keyB, map: bBound }
+                  : undefined
+              }
+              read={player.read}
+              seek={player.seek}
+              pause={player.pause}
+              goShot={goShot}
+            />
+          )}
         </div>
       </div>
     </Modal>

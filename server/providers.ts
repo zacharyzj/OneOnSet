@@ -382,6 +382,7 @@ export async function generateVideo(
         localRun: request.localRun,
         preferences: { localEngine: config.localEngine, comfyProfile: config.comfyProfile },
         wanAttention: config.wanAttention,
+        h3Native: request.h3Native === true || undefined,
         h3Speech: typeof request.h3Speech === 'string' ? request.h3Speech : undefined,
         s2v: model === wanSoundModel.id ? checkedSoundInput(request.s2v, seconds) : undefined,
         frame: frames[0],

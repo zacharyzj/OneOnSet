@@ -44,6 +44,7 @@ export function sequenceReadings(
   original: string[],
   before: number,
   bounds: { min: number; max: number; locked?: boolean },
+  starts?: number[],
 ) {
   const { min, max } = bounds
   if (!readings.length || !(min > 0 && max >= min && max <= 30)) throw Error('镜头时长或台词无效。')
@@ -73,11 +74,27 @@ export function sequenceReadings(
   const seconds = Math.min(max, Math.max(min, Math.ceil(used / rate + 0.22)))
   const pcm = new Int16Array(Math.round(seconds * rate))
   let at = Math.min(Math.round(rate * 0.18), Math.floor((pcm.length - used) * 0.4))
+  // Explicit blocking fixes the shot length. Place complete takes on their
+  // planned cues where possible, otherwise retain all speech for review.
+  const visible = readings.filter((l) => !l.offscreen)
+  const cues =
+    starts?.length &&
+    (starts.length === visible.length || starts.length === 1) &&
+    visible.length === readings.length
+      ? starts
+      : undefined
+  let remaining = used
   const turns: TimedLine[] = []
   const lines: NonNullable<Dubbing['performance']>['lines'] = []
   for (const { group, samples, instruct, recording, ...r } of readings) {
+    const cue = cues?.[lines.length]
+    if (cue !== undefined) {
+      const earliest = lines.length ? at : 0
+      at = Math.max(earliest, Math.min(Math.round(cue * rate), pcm.length - remaining))
+    }
     const start = at / rate
     pcm.set(samples, at)
+    remaining -= samples.length + (addGap[lines.length] ? gap : 0)
     at += samples.length
     const end = at / rate
     if (addGap[lines.length]) at += gap

@@ -1,5 +1,7 @@
 import type { WorkflowContext, WorkflowRequest } from './automationTypes.ts'
 import { api, type Connections } from './api.ts'
+import { h3Dialogue } from './h3Dialogue.ts'
+import { projectVoicePlan, routeNames } from './voiceRoute.ts'
 import { bindMissingVoices } from './autoCast.ts'
 import { attributeLines, soundEvidence } from './directorReview.ts'
 import { imageSteps, inspectTake, perform, steps, type Step } from './generate.ts'
@@ -25,7 +27,7 @@ import { canReview } from './videoReview.ts'
 import { isPreview } from './videoSource.ts'
 import { prepareEpisodeVoices } from './voiceFirst.ts'
 import { parseDialogue, type DialogueLine } from './voiceTurns.ts'
-import { hasVisibleSpeech, soundIssue } from './wanSound.ts'
+import { soundIssue } from './wanSound.ts'
 
 function targets(ep: Episode, shot?: number) {
   return shot === undefined ? ep.shots.map((_, pos) => pos) : [shot - 1]
@@ -218,6 +220,19 @@ async function generateVoice(p: Project, ctx: WorkflowContext, index: number, po
     const issue = voiceIssue(p, s)
     if (issue) throw Error('镜头 ' + (i + 1) + ' · ' + issue)
     if (s.dubbing || !parseDialogue(s.dialogue, s.characters).length) continue
+    const agent = shotVideoAgent(p, s)
+    const plan =
+      ctx.autoDirect &&
+      agent.provider === 'comfyui' &&
+      videoModelFor(p, s, ctx.connections?.media?.comfyui) === h3Model.id
+        ? projectVoicePlan(p, s, ctx.connections?.media?.comfyui?.videos?.[h3Model.id])
+        : undefined
+    if (plan?.route === 'native') {
+      ctx.note('镜头 ' + (i + 1) + ' · 原生对白随 H3 视频生成，跳过预配音。')
+      continue
+    }
+    if (plan?.route === 'guided' && p.h3Audio === false)
+      throw Error('镜头 ' + (i + 1) + ' · 配音引导已关闭，请先确认配音方式。')
     positionsToDub.set(i, undefined)
   }
   if (!positionsToDub.size) {
@@ -374,22 +389,32 @@ function videoStep(
   const vision = canReview(p)
   const frameMetrics = !!connections?.media?.frameInspector
   const h3 = model === h3Model.id
-  const h3Audio = h3 && p.h3Audio !== false && !!s.dubbing?.audio?.size && hasVisibleSpeech(s)
+  const voice = h3 ? h3Dialogue(p, s, state.videos?.[model]) : undefined
+  const h3Audio = !!voice?.h3Audio
+  if (voice?.voicePlan && voice.issue) throw Error(label + ' · ' + voice.issue)
+  if (voice?.voicePlan)
+    ctx.note(label + ' · ' + routeNames[voice.voicePlan.route] + ' · ' + voice.voicePlan.reason)
   if (h3 && s.h3EndFrame) {
     const issue = h3EndIssue(state.videos?.[h3Model.id], h3Audio)
     if (issue) throw Error(label + ' · ' + issue)
   }
-  if (h3Audio && !state.videos?.[model]?.h3Audio)
+  if (h3Audio && !state.videos?.[h3Model.id]?.h3Audio)
     throw Error(label + ' · 已要求 H3 配音引导，当前服务不支持。请检查服务或在项目中关闭配音引导。')
   return {
     ...step,
     durable: true,
     localModel: model,
+    ...(ctx.request.action === 'repair_shot' && h3Audio && s.renderRun?.h3Native && !s.videoOutdated
+      ? { localSeed: s.renderRun.seed }
+      : {}),
     vision,
     autoTiming: s.autoTiming !== false,
     frameCheck: vision || frameMetrics,
     frameMetrics,
     h3Audio,
+    h3Native: voice?.h3Native,
+    h3Fallback: voice?.h3Fallback,
+    voicePlan: voice?.voicePlan,
     h3Continuity: h3 && p.h3Continuity !== false,
     autoRework:
       ctx.request.action === 'generate_video' &&
@@ -465,6 +490,17 @@ async function render(p: Project, ctx: WorkflowContext, index: number, positions
       repair && isPreview(s) && !result.alternative
         ? replace(next, index, pos, { ...result, alternative: snapshot(s) })
         : next
+    const audioTake = result.video === s.video ? result.alternative?.voiceTake : result.voiceTake
+    if (audioTake)
+      ctx.note(
+        label +
+          ' · ' +
+          routeNames[audioTake.plan.route] +
+          ' · ' +
+          audioTake.plan.reason +
+          ' · ' +
+          (audioTake.fault || audioTake.warning || '成片待听审'),
+      )
     const kept = !!s.video && result.video === s.video
     const summary = kept ? '候选片已保存，仍沿用原片' : verdict(result)
     ctx.note(label + ' · ' + Math.round((Date.now() - started) / 1000) + ' 秒 · ' + summary)

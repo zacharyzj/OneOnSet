@@ -86,6 +86,10 @@ export const uploadedVoice = (dub: Dubbing) => !!dub.upload || dub.voice === '�
 export function voiceIssue(p: Project, s: Shot): string {
   const dub = s.dubbing
   if (!dub) return ''
+  if (dub.native)
+    return scriptChanged(s) || performanceChanged(s)
+      ? '原生对白的台词、角色或语气已修改。请重拍或改用独立配音。'
+      : ''
   if (uploadedVoice(dub)) {
     return scriptChanged(s) || performanceChanged(s)
       ? '本镜已改词、改角色或改语气。保留上传的原录音，请重新导入对白或明确生成新配音。'

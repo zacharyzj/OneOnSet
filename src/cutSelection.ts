@@ -21,6 +21,10 @@ export function selectTake(s: Shot, v: Partial<Shot>): Shot {
     videoOutdated: v.videoOutdated,
     videoLightx2v: v.videoLightx2v,
     videoH3End: v.videoH3End,
+    voiceTake: v.voiceTake,
+    // Old snapshots may have no audio metadata. Never overlay a rejected
+    // native track on a previous picture when selecting its accepted take.
+    ...(s.voiceTake || v.voiceTake ? { dubbing: v.dubbing } : {}),
     videoWanEnd: v.videoWanEnd,
     synced: v.synced,
     lipSync: v.lipSync,

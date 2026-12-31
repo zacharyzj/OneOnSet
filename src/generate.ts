@@ -14,6 +14,8 @@ import {
 } from './localTake.ts'
 import { prepareVoiceForVideo, shotTimeline } from './shotTimeline.ts'
 import { frameBlob, takeHash, takeReference } from './takeSource.ts'
+import { fallbackReason, localGuide, nativeTake } from './h3Dialogue.ts'
+import { nativeDirection, type VoicePlan } from './voiceRoute.ts'
 import { h3ContinueFrame } from './h3Continuity.ts'
 import { physicalCue } from './physicalContinuity.ts'
 import { performedMotion, voiceStages } from './voiceDirection.ts'
@@ -25,6 +27,7 @@ import type { CloudJob, CustomVideoSettings } from './customVideo.ts'
 import { planFrame } from './autoFrame.ts'
 import { checkBeforeVideo, frameRecomposition, frameProof, inspectCandidate } from './firstFrameReview.ts'
 import { frameInputs } from './faceCard.ts'
+import { requireMotion } from './motionPlan.ts'
 import { videoContext } from './shotDesign.ts'
 import { directVideo, directionKey, type VideoDirection } from './videoDirector.ts'
 import { auditStoryboard } from './directorReview.ts'
@@ -77,6 +80,10 @@ export type Step = {
   localSeed?: number
   localModel?: string
   h3Audio?: boolean
+  h3Native?: boolean
+  h3Fallback?: boolean
+  voicePlan?: VoicePlan
+  voiceOverride?: import('./voiceRoute.ts').VoiceMode
   h3Continuity?: boolean
   autoRework?: boolean
   cloudJob?: CloudJob
@@ -392,11 +399,32 @@ async function produce(
     }
     if (step.cloudJob && provider !== 'customVideo')
       throw Error('本镜仍有关联的自定义视频任务，请先核对服务设置。')
-    const prepared =
-      provider === 'comfyui' && !recovered ? await prepareVoiceForVideo(p, original, signal) : original
-    const shot = recovered
-      ? prepared
-      : { ...prepared, cues: prepared.cues?.filter((c) => c.source === 'plan') }
+    let voicePlan = recovered ? recovered.voicePlan : step.voicePlan
+    let native = !!(recovered ? recovered.h3Native : step.h3Native)
+    if (
+      !recovered &&
+      native &&
+      (provider !== 'comfyui' ||
+        agent.model !== h3Model.id ||
+        step.h3Audio ||
+        voicePlan?.route !== 'native' ||
+        (original.dubbing && !original.dubbing.native))
+    )
+      throw Error('原生对白与当前模型、配音或说话人状态不符，请刷新计划。')
+    let prepared = original
+    if (recovered) {
+      if (native || recovered.pendingGuide) prepared = { ...original, dubbing: recovered.pendingGuide }
+    } else if (provider === 'comfyui') {
+      if (native) prepared = { ...original, dubbing: undefined }
+      else if (
+        voicePlan?.route === 'guided' &&
+        step.h3Audio &&
+        (!original.dubbing || original.dubbing.native)
+      )
+        prepared = await localGuide(p, original, signal)
+      else prepared = await prepareVoiceForVideo(p, original, signal)
+    }
+    let shot = recovered ? prepared : { ...prepared, cues: prepared.cues?.filter((c) => c.source === 'plan') }
     const sampling = wanAcceleration(agent, 'video', shot)
     const cloud = provider === 'customVideo' ? hooks?.customVideo : undefined
     if (provider === 'customVideo' && !cloud) throw Error('请先配置自定义视频 API。')
@@ -410,6 +438,7 @@ async function produce(
     let videoH3End: boolean | undefined
     let controls: Awaited<ReturnType<typeof wanInputs>> | undefined
     let prompt = ''
+    let visualPrompt = ''
     let continued = false
     let run = recovered
     let sent: Shot['takeFrames']
@@ -420,7 +449,7 @@ async function produce(
     }
     let h3Speech: string | undefined
     if (!recovered && provider === 'comfyui' && agent.model === h3Model.id && step.h3Audio) {
-      h3Speech = await screenSpeech(shot)
+      h3Speech = await screenSpeech(shot, voicePlan)
       signal.throwIfAborted()
       if (!h3Speech) throw Error('当前镜头的画内配音已变更，请核对配音或关闭 H3 配音引导。')
     }
@@ -435,7 +464,8 @@ async function produce(
       const status = await receipt(recovered.id, 'fetch', signal)
       if (status.state !== 'done' || !status.video)
         throw Error(status.detail || '原任务尚未完成，未重新投递。')
-      run = { ...recovered, recipe: status.recipe }
+      if (native && !status.recipe?.h3Native) throw Error('找回任务的原生音轨设置不符，已保留回执。')
+      run = { ...recovered, pendingGuide: undefined, recipe: status.recipe }
       video = await videoBlob(status.video)
       source.direction = run.direction
       step = { ...step, vision: run.vision && run.director === p.agents.director, autoTiming: run.autoTiming }
@@ -463,6 +493,9 @@ async function produce(
           hooks?.onDirection?.(source.direction)
         }
       }
+      const motionInput = { shot, script: episode.body, next: episode.shots[pos + 1] }
+      // Do not spend an image generation or visual review on an impossible move.
+      requireMotion(motionInput)
       let refs: Reference[]
       if (framed) {
         let frame = shot.firstFrame
@@ -502,6 +535,20 @@ async function produce(
               async review(candidate, attempts) {
                 await hooks?.onStage?.('frameCheck')
                 const evidence = await frameProof(candidate, step.frameMetrics !== false, vision, signal)
+                if (vision && shot.blocking) {
+                  const end =
+                    provider !== 'comfyui'
+                      ? undefined
+                      : agent.model === h3Model.id
+                        ? shot.h3EndFrame
+                        : supportsLightX2V(agent)
+                          ? shot.wanEndFrame
+                          : undefined
+                  const next = motionInput.next
+                  if (end) evidence.ending = (await frameProof(end, false, true, signal)).jpeg
+                  if (next?.firstFrame && !next.framesOutdated)
+                    evidence.next = (await frameProof(next.firstFrame, false, true, signal)).jpeg
+                }
                 return inspectCandidate(
                   p,
                   visible,
@@ -559,7 +606,10 @@ async function produce(
             .filter(Boolean)
             .join(' ')
         }
-        if (provider === 'comfyui' && agent.model === h3Model.id && (continued || voiceStages(shot))) {
+        visualPrompt = prompt
+        if (native && voicePlan) {
+          prompt = [prompt, nativeDirection(voicePlan, shot.voiceDirection, shot.seconds)].join(' ')
+        } else if (provider === 'comfyui' && agent.model === h3Model.id && (continued || voiceStages(shot))) {
           const plan = performedMotion(shot, prompt, continued)
           prompt = plan.prompt
           videoWanCue = plan.cue || undefined
@@ -579,6 +629,12 @@ async function produce(
           ? source.direction.frame + '\n' + source.direction.motion
           : videoPrompt(p, visible) + '\n' + instruction
       }
+      // Review the actual payload, after speech/motion adjustments. Recovery
+      // above always keeps the original request and may retrieve older takes.
+      requireMotion({
+        ...motionInput,
+        prompt: framed ? prompt : source.direction?.motion || shot.videoPrompt?.trim() || prompt,
+      })
       await hooks?.onStage?.('video')
       signal.throwIfAborted()
       refs = await mediaRefs(refs)
@@ -606,6 +662,9 @@ async function produce(
                 ? prev
                 : prev?.lastApproved
               : undefined
+          // While waiting, preserve any prior picture/track pairing. The new
+          // separate dub lives on the pending job for recovery after restart.
+          const showing = base.video ? base.dubbing : source.dubbing
           run = {
             id,
             seed,
@@ -620,7 +679,10 @@ async function produce(
             parent: previousId,
             sourceTake: takeReference(upstream),
             previousHash: takeHash(upstream),
-            inputKey: await shotKey(p, source),
+            inputKey: await shotKey(p, { ...source, dubbing: showing }),
+            ...(showing !== source.dubbing && source.dubbing ? { pendingGuide: source.dubbing } : {}),
+            ...(native ? { h3Native: true } : {}),
+            ...(voicePlan ? { voicePlan } : {}),
             frames: sent,
             performance: shotTimeline(source),
             dialogue: source.dialogue,
@@ -654,7 +716,7 @@ async function produce(
             storyFirst: source.storyFirst,
             framesOutdated: source.framesOutdated,
             frameReview: source.frameReview,
-            dubbing: source.dubbing,
+            dubbing: showing,
             pendingRun: run,
           })
           signal.throwIfAborted()
@@ -665,6 +727,7 @@ async function produce(
               ...sampling,
               s2v: controls,
               h3Speech,
+              ...(native ? { h3Native: true } : {}),
               wanEnd: videoWanEnd,
               h3End: videoH3End,
               prompt,
@@ -676,7 +739,8 @@ async function produce(
             signal,
           ).then(videoBlob)
           const status = await receipt(id, 'status', signal)
-          run = { ...run, recipe: status.recipe }
+          if (native && !status.recipe?.h3Native) throw Error('原生对白回执缺失，请找回原任务。')
+          run = { ...run, pendingGuide: undefined, recipe: status.recipe }
           return result
         }
         video = await submit()
@@ -690,6 +754,7 @@ async function produce(
                 ...sampling,
                 ...(controls ? { s2v: controls } : {}),
                 ...(h3Speech ? { h3Speech } : {}),
+                ...(native ? { h3Native: true } : {}),
                 ...(videoWanEnd ? { wanEnd: true } : {}),
                 ...(videoH3End ? { h3End: true } : {}),
                 prompt,
@@ -725,6 +790,8 @@ async function produce(
         videoWanCue,
         videoWanEnd,
         videoH3End,
+        ...(step.voiceOverride ? { voiceMode: step.voiceOverride } : {}),
+        voiceTake: voicePlan ? { plan: voicePlan } : undefined,
         synced: undefined,
         timing: undefined,
         autoTiming: step.autoTiming ?? shot.autoTiming,
@@ -745,6 +812,7 @@ async function produce(
               end: videoWanEnd || videoH3End,
               continued: continued || undefined,
               audio: localModel.id === h3Model.id ? !!h3Speech : undefined,
+              ...(native ? { nativeVoice: true } : {}),
               outputHash: await blobKey(video),
               frameHash: await blobKey(sent?.first),
               endFrameHash: await blobKey(sent?.end),
@@ -766,6 +834,7 @@ async function produce(
             }
           : {}),
       }
+      if (native && voicePlan) rendered = await nativeTake(rendered, voicePlan, signal)
       if (changed) {
         const replacement = {
           ...original,
@@ -788,8 +857,11 @@ async function produce(
                 storyFirst: source.storyFirst,
                 framesOutdated: source.framesOutdated,
                 frameReview: source.frameReview,
-                dubbing: source.dubbing,
-                pendingRun: run,
+                dubbing: base.video ? base.dubbing : source.dubbing,
+                pendingRun:
+                  run.pendingGuide || !base.video || !source.dubbing
+                    ? run
+                    : { ...run, pendingGuide: source.dubbing },
                 alternative: snapshot(s),
               }
             : s,
@@ -807,7 +879,7 @@ async function produce(
           onRendered: cache,
         })
         rendered = inspected
-        if (rendered.autoTiming !== false) {
+        if (!native && rendered.autoTiming !== false) {
           cache(rendered)
           if (rendered.dubbing) await hooks?.onStage?.('timing')
           const timing = await calibrateShot(p, episode, pos, rendered, signal, {
@@ -831,8 +903,54 @@ async function produce(
       }
       if (run) {
         rendered.takeState = assess(rendered, !!step.vision)
-        const reason = step.autoRework && submit && !recovered ? reworkReason(rendered) : undefined
+        const retry = step.autoRework && submit && !recovered && !run.attempt
+        const fallback = retry && native && step.h3Fallback ? fallbackReason(rendered) : undefined
+        const reason = retry && !native ? reworkReason(rendered) : undefined
         base = acceptTake(base, rendered)
+        if (fallback && submit && voicePlan) {
+          // A single new local job shares the existing retry budget. A failed
+          // TTS preparation must not lose the native result or relaunch H3.
+          try {
+            const guided = await localGuide(p, shot, signal)
+            const wav = await screenSpeech(guided, voicePlan)
+            if (!wav) throw Error('没有可用的独立干声')
+            const next = performedMotion(guided, visualPrompt, continued)
+            requireMotion({
+              shot: guided,
+              script: episode.body,
+              next: episode.shots[pos + 1],
+              prompt: next.prompt,
+            })
+            prompt = next.prompt
+            videoWanCue = next.cue
+            shot = guided
+            // When the active take was protected, the native trial is currently the
+            // alternative. Preserve it before the guided job takes over that slot.
+            if (base.alternative?.renderRun?.id === run.id) {
+              base = { ...base, nativeTrial: base.alternative }
+              source = { ...source, nativeTrial: base.nativeTrial }
+            }
+            source = { ...source, dubbing: guided.dubbing }
+            h3Speech = wav
+            native = false
+            voicePlan = { ...voicePlan, route: 'guided', reason: '原生回退 · ' + fallback }
+          } catch (e) {
+            signal.throwIfAborted()
+            const warning = '配音回退未提交 · ' + message(e)
+            if (base.voiceTake?.plan.route === 'native')
+              base = { ...base, voiceTake: { ...base.voiceTake, warning } }
+            else if (base.alternative?.voiceTake)
+              base = {
+                ...base,
+                alternative: { ...base.alternative, voiceTake: { ...base.alternative.voiceTake, warning } },
+              }
+          }
+          if (!native) {
+            await hooks?.onStage?.('video')
+            video = await submit('H3 原生回退配音引导 · ' + fallback)
+            continue
+          }
+        }
         if (reason && submit) {
           const fix = lipRepair(rendered)
           if (fix) {
@@ -863,6 +981,7 @@ async function produce(
               .join(' ')
           }
           await hooks?.onStage?.('video')
+          requireMotion({ shot, script: episode.body, next: episode.shots[pos + 1], prompt })
           video = await submit(reason)
           continue
         }

@@ -15,6 +15,8 @@ export function inputIdentity(input: Record<string, unknown>) {
     'frameType',
     'endFrameType',
     'inputs',
+    // Omitted on all pre-native receipts to preserve their exact digest.
+    'h3Native',
   ]
   return JSON.stringify(Object.fromEntries(keys.map((key) => [key, input[key]])))
 }

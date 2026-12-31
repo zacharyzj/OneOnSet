@@ -66,6 +66,7 @@ export function currentCutSnapshot(p: ArchiveProject): ArchiveProject {
       const {
         lastApproved,
         alternative,
+        nativeTrial,
         takeHistory,
         takeState,
         renderRun,

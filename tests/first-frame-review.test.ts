@@ -207,3 +207,53 @@ test('未授权视觉时仅发送数值，文本导演不能放过小脸或以�
   await assert.rejects(run(), /不完整/)
   await assert.rejects(inspectCandidate(p, shot, '720p', '', '', { jpeg: '' }, false, 0, signal), /未提交/)
 })
+
+test('实际参考图按角色核对，指定尾帧错位时保留首图并阻断投递，未授权时不发送其他镜头', async (t) => {
+  const p = { agents: { director: 'codex' } } as Project
+  let issue: string | undefined = '下镜首图直接回到起点'
+  const current = {
+    ...shot,
+    blocking: {
+      entry: '抬脚',
+      exit: '停稳',
+      next: '站定',
+      source: '收步停稳',
+      tempo: 'natural' as const,
+      beats: [{ kind: 'stop' as const, at: 2 }],
+    },
+  }
+  const proof = {
+    jpeg: 'private-start',
+    crops: 'private-face',
+    ending: 'private-end',
+    next: 'private-next',
+    metrics: sample(face(200)),
+  }
+  let vision = true
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const data = JSON.parse(String(options.body))
+    assert.ok(!data.prompt.includes('private-'))
+    assert.deepEqual(
+      data.refs.map((r: { data: string }) => r.data),
+      vision ? ['private-start', 'private-face', 'private-end', 'private-next'] : [],
+    )
+    assert.equal(data.prompt.includes('handoffIssue'), vision)
+    return Response.json({
+      value: JSON.stringify({
+        verdict: 'pass',
+        summary: '前景清晰',
+        suggestion: '',
+        issues: [],
+        handoffIssue: issue,
+      }),
+    })
+  })
+  const run = () => inspectCandidate(p, current, '720p', '', proof.jpeg, proof, vision, 0, signal)
+  await assert.rejects(run(), /参考帧承接.*回到起点/)
+  issue = undefined
+  await assert.rejects(run(), /没有完成尾帧/)
+  issue = ''
+  await run()
+  vision = false
+  await run()
+})

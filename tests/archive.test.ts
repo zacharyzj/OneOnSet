@@ -42,6 +42,7 @@ function project(): ArchiveProject {
       video,
       firstFrame: frame,
       lastApproved: { video },
+      nativeTrial: { video },
       alternative: { video: new Blob(['test-video'], { type: 'video/mp4' }) },
     },
   ]
@@ -104,6 +105,7 @@ test('archive preserves nested media, durations, stills, voices, scripts and ver
   assert.equal(p.episodes[0].body, '海边')
   assert.equal(p.episodes[0].shots[0].alternative?.video?.type, 'video/mp4')
   assert.equal(await p.episodes[0].shots[0].lastApproved?.video?.text(), 'test-video')
+  assert.equal(await p.episodes[0].shots[0].nativeTrial?.video?.text(), 'test-video')
   assert.equal(p.episodes[0].shots[0].firstFrame, p.assets[0].image)
   assert.equal(p.versions.length, 1)
   assert.equal(p.references[0].data, source.references[0].data)

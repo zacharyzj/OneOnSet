@@ -53,8 +53,18 @@ const fields = {
   },
   camera: text(200, '镜头景别与运镜。'),
   description: text(2000, '镜头画面描述与动作调度。'),
+  voiceMode: {
+    type: 'string',
+    enum: ['auto', 'native', 'guided'],
+    description:
+      '下一次本机 H3 拍摄的配音方式。auto 按剧情选择，native 仅单人原生，guided 使用独立配音。保留已有干声、角色绑定和历史版本。',
+  },
   dialogue: optionalText(1000, '镜头对白或旁白，传空字符串可清空。'),
   expectation: optionalText(600, '镜头验收预期或衔接要求，传空字符串可清空。'),
+  blocking: text(
+    5000,
+    '完整动作计划的 JSON 字符串。含 source 正文原句、entry、exit、next（末镜省略）、tempo（natural/slow/still）及 beats（kind、at、可选 until，other 需 word）。秒数从镜头开始计算。',
+  ),
   seconds: { type: 'integer', minimum: 3, maximum: 15, description: '单镜时长（秒），支持 3 至 15。' },
   tier: {
     type: 'string',
@@ -132,16 +142,31 @@ const individual: Record<string, Definition> = {
     optional: ['title', 'style', 'ratio', 'episodeMinutes'],
   },
   update_shot: {
-    description: '更新指定镜头的景别运镜、画面描述、台词、预期、时长、模型分级、踩点或转场，保留已有成片并按需标记过期。',
+    description:
+      '更新指定镜头的景别运镜、画面描述、台词、预期、动作时刻、时长、模型分级、踩点或转场，保留已有成片并按需标记过期。',
     required: ['projectId', 'episode', 'shot'],
-    optional: ['camera', 'description', 'dialogue', 'expectation', 'seconds', 'tier', 'beatCue', 'transition'],
+    optional: [
+      'camera',
+      'description',
+      'dialogue',
+      'voiceMode',
+      'expectation',
+      'blocking',
+      'seconds',
+      'tier',
+      'beatCue',
+      'transition',
+    ],
   },
 }
 const jobs: Record<WorkflowAction, Definition> = {
   generate_script: { description: '撰写指定集剧本。', optional: ['instruction'] },
   generate_storyboard: { description: '由导演规划指定集的分镜和镜头等级。', optional: ['instruction'] },
   generate_assets: { description: '补齐该集涉及的角色、场景和道具资产。', optional: ['instruction'] },
-  generate_voice: { description: '生成分镜配音。', optional: ['shot', 'autoCast'] },
+  generate_voice: {
+    description: '显式制作独立配音。自动导演会将合适的单人短对白留给 H3 原生生成。',
+    optional: ['shot', 'autoCast'],
+  },
   generate_frames: { description: '生成分镜首帧和关键帧。', optional: ['shot', 'instruction'] },
   generate_video: {
     description: '按工程的镜头分级和视频设置生成缺失的视频。',
@@ -149,7 +174,8 @@ const jobs: Record<WorkflowAction, Definition> = {
   },
   review_shot: { description: '审查单镜或整集视频并记录结果。', optional: ['shot'] },
   repair_shot: {
-    description: '只返工指定镜头，须明确允许替换。',
+    description:
+      '只返工指定镜头，须明确允许替换。原生对白未通过听审时先用 update_shot 把 voiceMode 改为 guided。',
     required: ['shot', 'overwrite'],
     optional: ['instruction'],
   },
@@ -266,9 +292,18 @@ export function validateCall(name: string, args: unknown): Record<string, unknow
     throw Error('至少需要指定一个要更新的工程字段。')
   if (
     name === 'update_shot' &&
-    !['camera', 'description', 'dialogue', 'expectation', 'seconds', 'tier', 'beatCue', 'transition'].some(
-      (k) => values[k] !== undefined,
-    )
+    ![
+      'camera',
+      'description',
+      'dialogue',
+      'voiceMode',
+      'expectation',
+      'blocking',
+      'seconds',
+      'tier',
+      'beatCue',
+      'transition',
+    ].some((k) => values[k] !== undefined)
   )
     throw Error('至少需要指定一个要更新的镜头字段。')
   return values

@@ -14,7 +14,7 @@ async function hash(path) {
   for await (const b of createReadStream(path)) h.update(b)
   return h.digest('hex')
 }
-async function verified(key, entry, ext) {
+export async function verified(key, entry, ext) {
   check(
     entry &&
       label(entry.path) &&
@@ -28,7 +28,7 @@ async function verified(key, entry, ext) {
   return file
 }
 
-async function handoff(key) {
+export async function handoff(key) {
   check(keyPattern.test(key), '请提供项目目录名。')
   const data = await json(await checkedPath('.local/' + key + '/导演交接.json'))
   check(data?.v === 1 && [data.title, data.version, data.scope, data.next].every(label))
@@ -98,7 +98,7 @@ async function packageRows(file, fps) {
   })
 }
 
-async function timeline(key, map) {
+export async function timeline(key, map) {
   const { fps, frames } = map
   check(
     integer(fps) && fps > 0 && fps <= 120 && integer(frames) && frames > 0 && frames <= fps * 86400,
@@ -192,29 +192,33 @@ async function show(key, at) {
   } else check(at === undefined, '没有可用时间线，不能定位。')
   for (const x of data.notes ?? []) console.log('记录  ' + x)
   for (const x of data.open ?? []) console.log('待核  ' + x)
+  if (data.audit)
+    console.log('已关联验收任务。运行 node scripts/director-audit.mjs ' + key + '，重新验明版本和未解决项。')
   console.log('建议下一步  ' + data.next)
 }
-const [key, flag, at, ...extra] = process.argv.slice(2)
-try {
-  if (key === '--list' && flag === undefined) await list()
-  else {
-    check(
-      key &&
-        keyPattern.test(key) &&
-        (flag === undefined || (flag === '--at' && at !== undefined && !extra.length)),
-      '用法  node scripts/director-brief.mjs --list 或 项目目录名 [--at 00:15.875]',
+if (import.meta.main) {
+  const [key, flag, at, ...extra] = process.argv.slice(2)
+  try {
+    if (key === '--list' && flag === undefined) await list()
+    else {
+      check(
+        key &&
+          keyPattern.test(key) &&
+          (flag === undefined || (flag === '--at' && at !== undefined && !extra.length)),
+        '用法  node scripts/director-brief.mjs --list 或 项目目录名 [--at 00:15.875]',
+      )
+      await show(key, at)
+    }
+  } catch (e) {
+    console.error(
+      e.code === 'ENOENT'
+        ? '缺少交接或关联文件，请先核对项目与版本。'
+        : e instanceof SyntaxError
+          ? '工程头部格式无效。'
+          : e.code
+            ? '无法读取交接或关联文件。'
+            : e.message,
     )
-    await show(key, at)
+    process.exitCode = 1
   }
-} catch (e) {
-  console.error(
-    e.code === 'ENOENT'
-      ? '缺少交接或关联文件，请先核对项目与版本。'
-      : e instanceof SyntaxError
-        ? '工程头部格式无效。'
-        : e.code
-          ? '无法读取交接或关联文件。'
-          : e.message,
-  )
-  process.exitCode = 1
 }

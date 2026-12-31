@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { inputIdentity, workflowIdentity } from '../src/renderIdentity.ts'
 import {
   mkdirSync,
   mkdtempSync,
@@ -220,6 +221,14 @@ test('独立会话分步接续大纲、正文、资产、分镜与每批文字�
     camera: '中景',
     description: '动作' + (i + 1),
     expectation: '落点' + (i + 1),
+    blocking: {
+      source: '他见远处同伴摇晃',
+      entry: '镜头' + i,
+      exit: '镜头' + (i + 1),
+      next: i < 8 ? '镜头' + (i + 1) : undefined,
+      tempo: 'still',
+      beats: [],
+    },
     seconds: i < 3 ? 4 : 3,
   }))
   const board = supply('board', { shots })
@@ -240,6 +249,7 @@ test('独立会话分步接续大纲、正文、资产、分镜与每批文字�
   const two = supply('review2', { reviews: reviews.slice(8) })
   assert.match(two.prompt, /"previousView":\{[^\n]*落点8/)
   const result = read()
+  assert.match(run('试拍', '初稿', '--seal').err, /未决项/)
   assert.equal(result.status, 'text-reviewed')
   assert.deepEqual(
     [result.assets, result.shots, result.batches, result.plannedSeconds, result.targetSeconds],
@@ -256,4 +266,366 @@ test('独立会话分步接续大纲、正文、资产、分镜与每批文字�
   file(folder + 'brief.json', { ...brief, memory: '东门已封闭' })
   assert.match(run('试拍', '初稿').err, /outline.json.*不匹配/)
   assert.notEqual(run('../试拍', '初稿').code, 0)
+})
+
+test('新会话按 7 秒两镜接续，实发提示、底片、剪表与三个声画检查须属于同一版', (t) => {
+  // Only metadata and exit codes here. Playback and timing are exercised with
+  // real video in review.spec.ts, without a model or a network connection.
+  const { root, run, file } = temporary(t, 'story-session')
+  const folder = project + '/story/短稿/'
+  const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
+  const brief = {
+    title: '纸飞机',
+    prompt: '她把纸飞机递回窗口，有人回头。',
+    style: '水彩',
+    art: '淡彩',
+    ratio: '16:9',
+    sampleSeconds: 7,
+  }
+  file(folder + 'brief.json', { ...brief, episodeMinutes: 1 })
+  assert.match(run('试拍', '短稿').err, /sampleSeconds/)
+  file(folder + 'brief.json', brief)
+  function request() {
+    const result = run('试拍', '短稿')
+    assert.equal(result.code, 0, result.err)
+    return JSON.parse(result.out)
+  }
+  function reply(stage: string, value: unknown) {
+    const req = request()
+    assert.equal(req.stage, stage)
+    file(folder + stage + '.json', { promptHash: req.promptHash, value })
+    return req.prompt as string
+  }
+  assert.match(
+    reply('outline', { title: '纸飞机', episodes: [{ title: '窗边', outline: '拾得与交还' }] }),
+    /7 秒独立短剧情/,
+  )
+  reply('script', { body: '窗外一只手递出纸飞机。窗内女孩回头。' })
+  reply('assets', { assets: [{ kind: 'scene', name: '窗边', description: '墙面有一扇窗', episodes: [1] }] })
+  const shots = [
+    {
+      scene: '窗边',
+      camera: '近景',
+      characters: [],
+      description: '窗外一只手递出纸飞机',
+      expectation: '纸飞机在窗沿',
+      seconds: 3,
+      blocking: {
+        source: '窗外一只手递出纸飞机',
+        entry: '飞机在手',
+        exit: '飞机到窗沿',
+        next: '飞机到窗沿',
+        tempo: 'natural',
+        beats: [{ kind: 'other', at: 1, word: 'offers' }],
+      },
+    },
+    {
+      scene: '窗边',
+      camera: '中景',
+      characters: [],
+      description: '窗内女孩回头',
+      expectation: '看见纸飞机',
+      seconds: 4,
+      blocking: {
+        source: '窗内女孩回头',
+        entry: '飞机到窗沿',
+        exit: '视线落向纸飞机',
+        tempo: 'natural',
+        beats: [{ kind: 'turn', at: 0.4, until: 1.2 }],
+      },
+    },
+  ]
+  assert.match(reply('board', { shots }), /blocking/)
+  reply('review1', {
+    reviews: shots.map((s, i) => ({
+      number: i + 1,
+      expression: '好奇',
+      speech: '无',
+      lips: '闭口',
+      sound: '纸响',
+      continuity: s.expectation,
+      issues: [],
+    })),
+  })
+  const report = request()
+  assert.equal(report.status, 'text-reviewed')
+  assert.equal(report.plannedSeconds, 7)
+  assert.deepEqual(report.open, [])
+  assert.equal(run('试拍', '短稿', '--seal').code, 0)
+  assert.deepEqual(JSON.parse(readFileSync(join(root, folder, 'validation.json'), 'utf8')), report)
+  assert.equal(run('试拍', '短稿', '--seal').code, 0)
+  const stamp = hash([report.briefHash, report.completed])
+  assert.equal(JSON.parse(run('试拍', '短稿', '--verify').out).stamp, stamp)
+  const media = file(project + '/mix.mp4', Buffer.from('fixture version A'))
+  const voice = file(project + '/cue.wav', Buffer.from('fixture guide'))
+  const take = shots.map((s, i) => {
+    const name = 'shot' + (i + 1)
+    const base = project + '/' + name
+    const frame = file(base + '.png', Buffer.from('fixture frame' + i))
+    const output = file(base + '.mp4', Buffer.from('fixture shot' + i))
+    const inputs = { frame: frame.sha256, ...(i ? { speech: voice.sha256 } : {}) }
+    const story = {
+      draft: '短稿',
+      shot: i + 1,
+      entry: s.blocking.entry,
+      frameHash: inputs.frame,
+      next: s.blocking.next,
+    }
+    const config = {
+      story,
+      frame: name,
+      ...(i ? { speech: 'cue' } : {}),
+      seconds: s.seconds,
+      seed: 7,
+      prompt: i ? 'The girl turns her head.' : 'She offers the plane.',
+    }
+    const recipe = {
+      ...config,
+      inputs,
+      fingerprint: hash(config),
+      outputHash: output.sha256,
+      ratio: '9:16',
+      resolution: '480p',
+    }
+    file(base + '.json', config)
+    file(base + '.receipt.json', {
+      name,
+      state: 'done',
+      recipe,
+      inputs,
+      story: { draft: '短稿', shot: i + 1, stamp, reference: hash(story) },
+      fingerprint: recipe.fingerprint,
+      settings: { fps: 24, frames: s.seconds * 24 },
+    })
+    return {
+      config,
+      row: { shot: name, first: i ? 72 : 0, end: i ? 168 : 72, offset: 0, sha256: output.sha256 },
+    }
+  })
+  const rows = take.map((x) => x.row)
+  const timeline = { ...file(project + '/cuts.json', rows), fps: 24, frames: 168 }
+  const hand = { ...base, media, timeline, audit: { id: 'a', draft: '短稿' } }
+  file(record, hand)
+  const script = fileURLToPath(new URL('../scripts/director-audit.mjs', import.meta.url))
+  function audit(code: number) {
+    const r = spawnSync(process.execPath, [script, '试拍', '--final'], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 15000,
+    })
+    assert.equal(r.status, code, r.stderr + ' ' + r.stdout)
+    return r.stderr || r.stdout
+  }
+  const status = JSON.parse(audit(2))
+  assert.equal(status.state, 'uncertain')
+  assert.equal(status.results.length, 6)
+  const entries: [string, string, number, number, number[]?][] = [
+    ['shot-1', 'picture', 0, 3000, [1]],
+    ['cut-1', 'mix', 1500, 4500],
+    ['shot-2', 'picture', 3000, 7000, [0.4, 1.2]],
+    ['picture', 'picture', 0, 7000],
+    ['audio', 'audio', 0, 7000],
+    ['mix', 'mix', 0, 7000],
+  ]
+  const decisions = entries.map(([id, mode, start, end, marks]) => ({
+    id,
+    state: 'pass',
+    note: '本项证据',
+    playback: { mode, start, end, elapsed: end - start, audio: mode !== 'picture' },
+    ...(marks ? { timing: { marks, steps: [] } } : {}),
+  }))
+  const log = { v: 1, key: media.sha256, layout: status.layout, decisions }
+  const logFile = project + '/audit-a.json'
+  file(logFile, { ...log, decisions: decisions.filter((d) => d.id !== 'cut-1') })
+  assert.match(audit(2), /待审/)
+  file(logFile, log)
+  assert.equal(JSON.parse(audit(0)).state, 'pass')
+  const post = file(project + '/close.mp4', Buffer.from('new visible mouth'))
+  const sync = {
+    v: 1,
+    method: 'latentsync',
+    name: 'close',
+    shot: 'shot2',
+    inputHash: rows[1].sha256,
+    voiceHash: voice.sha256,
+    outputHash: post.sha256,
+    fps: 24,
+    frames: 96,
+  }
+  function usePost(row: typeof sync) {
+    const receipt = file(project + '/close.post.json', row)
+    const cut = file(project + '/post.json', [
+      rows[0],
+      { ...rows[1], post: { name: 'close', sha256: post.sha256, receiptHash: receipt.sha256 } },
+    ])
+    file(record, { ...hand, audit: { ...hand.audit, id: 'sync' }, timeline: { ...timeline, ...cut } })
+  }
+  usePost(sync)
+  assert.notEqual(JSON.parse(audit(2)).layout, status.layout)
+  usePost({ ...sync, voiceHash: media.sha256 })
+  assert.match(audit(1), /口型版本/)
+  usePost(sync)
+  file(post.path, Buffer.from('changed during review'))
+  assert.match(audit(1), /版本已变化/)
+  file(record, { ...hand, open: ['纸飞机位置待核'] })
+  assert.match(audit(2), /纸飞机位置待核/)
+  file(record, hand)
+  file(project + '/shot2.json', { ...take[1].config, prompt: 'no movement' })
+  assert.match(audit(1), /提示词/)
+  file(project + '/shot2.json', take[1].config)
+  file(timeline.path, [rows[0], { ...rows[1], offset: 2 }])
+  assert.match(audit(1), /变化|不符|校验|指纹/)
+  file(timeline.path, rows)
+  file(project + '/shot1.png', Buffer.from('other frame'))
+  assert.match(audit(1), /变化|不符|校验|指纹/)
+  file(project + '/shot1.png', Buffer.from('fixture frame0'))
+  file(logFile, {
+    ...log,
+    decisions: decisions.map((d) => (d.id === 'cut-1' ? { ...d, state: 'reject' } : d)),
+  })
+  assert.equal(JSON.parse(audit(2)).state, 'reject')
+  file(record, { ...hand, audit: { id: 'b', draft: '短稿' } })
+  file(project + '/audit-b.json', log)
+  assert.match(audit(2), /不能只改验收编号/)
+  file(folder + 'board.json', { promptHash: report.completed[3].promptHash, value: { shots: [] } })
+  assert.match(audit(1), /board 已变化/)
+})
+
+test('独立制作在新进程复核选路，缺轨阻止通过，回退保留关联且不能重复', (t) => {
+  const { root, run, file } = temporary(t, 'story-session')
+  const folder = project + '/story/试听/'
+  const draft = '试听'
+  const make = (stage: string, value: unknown) => {
+    const r = run('试拍', draft)
+    assert.equal(r.code, 0, r.err)
+    const q = JSON.parse(r.out)
+    assert.equal(q.stage, stage)
+    file(folder + stage + '.json', { promptHash: q.promptHash, value })
+  }
+  file(folder + 'brief.json', {
+    title: '送别',
+    prompt: '朋友在门口轻声送别',
+    style: '当代写实',
+    art: '电影实拍',
+    ratio: '16:9',
+    sampleSeconds: 6,
+  })
+  make('outline', { title: '送别', episodes: [{ title: '站台', outline: '临别叮嘱' }] })
+  make('script', { body: '林原：慢走。\n他含笑目送。' })
+  make('assets', { assets: [{ name: '林原', kind: 'character', description: '青年男性', episodes: [1] }] })
+  const base = { characters: ['林原'], scene: '站台', camera: '近景', seconds: 3 }
+  const shots = [
+    {
+      ...base,
+      description: '林原开口说话',
+      expectation: '说完闭唇',
+      dialogue: '林原：慢走。',
+      voiceMode: 'auto',
+      voiceDirection: '轻声送别，收声自然。',
+      intonation: '下落',
+      blocking: {
+        entry: '等候',
+        exit: '闭唇',
+        next: '闭唇',
+        tempo: 'natural',
+        source: '林原：慢走。',
+        beats: [{ kind: 'speak', at: 0.6, until: 1.45 }],
+      },
+    },
+    {
+      ...base,
+      description: '含笑目送',
+      expectation: '保持笑容',
+      dialogue: '',
+      blocking: { entry: '闭唇', exit: '含笑', tempo: 'still', source: '他含笑目送。', beats: [] },
+    },
+  ]
+  make('board', { shots })
+  make('review1', {
+    reviews: [1, 2].map((number) => ({
+      number,
+      expression: '送别',
+      speech: '短句',
+      lips: '自然',
+      sound: '安静',
+      continuity: '接续',
+      issues: [],
+    })),
+  })
+  assert.deepEqual(JSON.parse(run('试拍', draft).out).open, [])
+  const seal = run('试拍', draft, '--seal')
+  assert.equal(seal.code, 0, seal.err)
+  const { stamp, voice } = JSON.parse(run('试拍', draft, '--verify').out)
+  assert.equal(voice.shots[0].route, 'native')
+  assert.equal(voice.shots[1], null)
+  const sha = (v: string) => createHash('sha256').update(v).digest('hex')
+  const frame = file(project + '/start.png', Buffer.from('local frame')).sha256
+  const raw = file(project + '/a.mp4', Buffer.from('intentionally missing audio track')).sha256
+  const story = { draft, shot: 1, entry: '等候', frameHash: frame }
+  const config = {
+    story,
+    frame: 'start',
+    nativeVoice: true,
+    prompt: 'He speaks. ' + voice.shots[0].cue,
+    seed: 3,
+    seconds: 3,
+    ratio: '16:9',
+    resolution: '720p',
+  }
+  file(project + '/a.json', config)
+  const workflow = { 91: { inputs: { audio: ['95', 0] } } }
+  const input = { ...config, h3Native: true, inputs: { frame }, workflow, outputHash: raw }
+  const fingerprint = sha(inputIdentity(input))
+  const receipt = {
+    name: 'a',
+    state: 'done',
+    recipe: { ...input, workflowHash: sha(workflowIdentity(workflow)), fingerprint },
+    inputs: { frame },
+    fingerprint,
+    story: { draft, shot: 1, stamp, reference: sha(JSON.stringify(story)), route: 'native' },
+    settings: { audio: true, fps: 24, frames: 72 },
+  }
+  file(project + '/a.receipt.json', receipt)
+  const cli = fileURLToPath(new URL('../scripts/voice-review.mjs', import.meta.url))
+  const listen = (code: number, ...args: string[]) => {
+    const r = spawnSync(process.execPath, [cli, '试拍', 'a', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 15000,
+    })
+    assert.equal(r.status, code, r.stderr || r.stdout)
+    return code === 1 ? r.stderr : JSON.parse(r.stdout)
+  }
+  const form = listen(0, '--template')
+  assert.equal(listen(2).state, 'reject')
+  assert.match(listen(1, '--fallback', 'b', 'line'), /有依据/)
+  file(project + '/a.voice.json', { ...form, listening: { heard: '', clean: false }, note: '全片未听到台词' })
+  const wav = Buffer.alloc(44 + 3 * 16000 * 2)
+  wav.write('RIFF')
+  wav.writeUInt32LE(wav.length - 8, 4)
+  wav.write('WAVEfmt ', 8)
+  wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20)
+  wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(16000, 24)
+  wav.writeUInt32LE(32000, 28)
+  wav.writeUInt16LE(2, 32)
+  wav.writeUInt16LE(16, 34)
+  wav.write('data', 36)
+  wav.writeUInt32LE(wav.length - 44, 40)
+  file(project + '/line.wav', wav)
+  assert.match(listen(1, '--fallback', 'b', 'line'), /静音/)
+  wav.fill(8, 21000, 40500)
+  file(project + '/line.wav', wav)
+  assert.equal(listen(0, '--fallback', 'b', 'line').prepared, project + '/b.json')
+  const guided = JSON.parse(readFileSync(join(root, project, 'b.json'), 'utf8'))
+  assert.equal(guided.nativeVoice, undefined)
+  assert.equal(guided.story.fallback.raw, raw)
+  assert.equal(guided.seed, config.seed)
+  assert.equal(guided.speech, 'line')
+  assert.match(listen(1, '--fallback', 'c', 'line'), /已用过回退/)
+  file(project + '/b.receipt.json', { state: 'pending' })
+  assert.deepEqual(listen(2).fallback, [{ take: 'b', state: 'pending' }])
+  file(project + '/a.mp4', Buffer.from('different output'))
+  assert.match(listen(1), /版本已变化/)
 })

@@ -1,3 +1,4 @@
+import { readBlocking } from './motionPlan.ts'
 import { assetsForShot } from './shotAssets.ts'
 import { audioPromptContext, formatTimecode } from './audioVideo.ts'
 import { episodeTargetSeconds, formatEpisodeMinutes } from './project.ts'
@@ -59,8 +60,10 @@ camera 区分客观、过肩、主观和反打。视线接镜时在前镜 expect
 scene 和 characters 使用资产中的地点和角色原名（不要把造型写入姓名），空镜人物用空数组。
 多人同框时，在 description 写明首帧每人的画面位置，例如“林夏在画面左侧，陈屿在画面右侧”。dialogue 每次换人换行，用“角色名：原台词”，明确标注“角色名（画外音）：原台词”或“旁白：原台词”。不要把动作音效写入对白。按正常语速预留轮流说话和停顿时间，对话过长时拆镜。
 每镜都写 expectation，简短写出起始状态、能观察的动作结果、拟音触发时刻及镜尾如何接下镜。有对白时另写 voiceDirection，逐人标注语气、强弱、重读词、语速和停顿转折，多人按每人一行“角色名：语气与音调”填写。例：先惊叫，重读“断”，短停后连喊两次，第二次更急更重。intonation 填自然、上扬、下落、先扬后落、先降后扬之一。无台词这两项留空。叫声或惊叫需在 expectation 里写清可见的张口、发声持续、收口和收声后的反应。不可在 dialogue 中混入表演指令。
+有对白时填 voiceMode。默认 auto，写实单人短句可试 H3 原生对白。系列角色、多人对话、固定音色、长句或严格卡点填 guided，按独立干声安排表演。标清画外音，不让听者跟读。原生分镜只给画内一人原句和时段，避免描述对端说话内容，台词后留出完整收口和表情反应。不要假定实际发声一定按计划发生。
+每镜补 blocking。source 逐字摘取本镜负责的一段正文，不能把后镜动作引入本镜。entry 和 exit 为可对照首尾帧的状态短句，next 逐字复用下镜的 entry，末镜省略 next。跨镜动作交代速度和惯性，急停要先交代收步，切换场地或故意跳时要在 expectation 说明依据。tempo 取 natural 常速、slow 剧情指定慢镜、still 静态观察。beats 按顺序记录 walk 步行、run 奔跑、stop 收步停稳、turn 转头或转身、speak 画内说话、contact 接触、other 其他关键动作。at 为镜内可见起点秒数，持续动作另给 until。有画内对白须按气口分段，每段 speak 写 at 和 until，说明开口、闭唇和听者眉眼反应。画外音在台词中标明，不给听者安排口型。other 填 word，给出必须出现在实发动作提示词中的简短英文动词或短语。静态观察允许空 beats。每个动作也需明确写入 description 或 expectation。例 "blocking":{"source":"她跑到灯下急停","entry":"从左跑入","exit":"灯下站稳","next":"灯下站稳","tempo":"natural","beats":[{"kind":"run","at":0,"until":2},{"kind":"stop","at":2,"until":2.6}]}。
 ${tierRules}
-用 cues 记录可定位的动作，kind 取 snap 断裂、impact 撞击、creak 拉紧、gallop 奔跑、wake 惊醒或 turn 转向，start 和可选 end 为镜内秒数。没有就填空数组。\n格式 {"shots":[{"cues":[{"kind":"impact","start":1.6}],"scene":"地点","characters":["姓名"],"camera":"中景，平视缓推","description":"画面","expectation":"预期效果与衔接","directorTier":"premium","tierReason":"撞击时需看清受力与反弹","voiceDirection":"","intonation":"","dialogue":"","seconds":4}]}`,
+用 cues 记录可定位的动作，kind 取 snap 断裂、impact 撞击、creak 拉紧、gallop 有蹄动物疾驰（人类奔跑只在 blocking 记 run）、wake 惊醒或 turn 转向，start 和可选 end 为镜内秒数。没有就填空数组。\n格式 {"shots":[{"cues":[{"kind":"impact","start":1.6}],"scene":"地点","characters":["姓名"],"camera":"中景，平视缓推","description":"画面","expectation":"预期效果与衔接","directorTier":"premium","tierReason":"撞击时需看清受力与反弹","voiceMode":"auto","voiceDirection":"","intonation":"","dialogue":"","seconds":4}]}`,
 }
 
 export function visualContext(p: Project, ratio = p.ratio) {
@@ -177,6 +180,7 @@ export function buildPrompt(p: Project, task: Task, index: number, instruction: 
               dialogue,
               seconds,
               expectation,
+              blocking,
               transition,
               beatCue,
               voiceDirection,
@@ -188,6 +192,7 @@ export function buildPrompt(p: Project, task: Task, index: number, instruction: 
               description,
               dialogue,
               expectation,
+              blocking,
               ...(transition ? { transition } : {}),
               ...(beatCue ? { beatCue } : {}),
               voiceDirection,
@@ -267,6 +272,7 @@ function parseShot(s: Row, limit: number): Shot {
   return {
     id: crypto.randomUUID(),
     scene: string(s.scene, '分镜地点'),
+    ...(s.blocking !== undefined ? { blocking: readBlocking(s.blocking, seconds) } : {}),
     ...(Array.isArray(s.cues) ? { cues: parseCues(s.cues, seconds, 'plan') } : {}),
     characters: [...new Set(s.characters.map((c) => string(c, '出场人物')))],
     camera: string(s.camera, '镜头调度'),
@@ -277,9 +283,7 @@ function parseShot(s: Row, limit: number): Shot {
     ...(typeof s.transition === 'string' && s.transition.trim()
       ? { transition: s.transition.trim().slice(0, 120) }
       : {}),
-    ...(typeof s.beatCue === 'string' && s.beatCue.trim()
-      ? { beatCue: s.beatCue.trim().slice(0, 240) }
-      : {}),
+    ...(typeof s.beatCue === 'string' && s.beatCue.trim() ? { beatCue: s.beatCue.trim().slice(0, 240) } : {}),
     ...(typeof s.voiceDirection === 'string' && s.voiceDirection.trim()
       ? { voiceDirection: s.voiceDirection.trim().slice(0, 280) }
       : {}),
@@ -322,7 +326,14 @@ export function parseResult(p: Project, task: Task, index: number, raw: string):
     episodes[index] = { ...episodes[index], body: string(result.body, '剧本正文') }
   } else {
     const clips = rows(result.shots, '分镜')
-    const shots = clips.map((s) => parseShot(s, p.shotLength))
+    // Keep an incomplete new storyboard editable, but never confuse a missing
+    // plan from the model with an older shot imported before these checks.
+    const shots = clips.map((s) => {
+      const shot = parseShot(s, p.shotLength)
+      if (shot.dialogue && shot.blocking) shot.voiceMode = s.voiceMode === 'guided' ? 'guided' : 'auto'
+      if (!shot.blocking) shot.needsBlocking = true
+      return shot
+    })
     episodes[index] = { ...episodes[index], shots: classifyStoryboard(shots, episodes[index].shots, clips) }
   }
   return { episodes }

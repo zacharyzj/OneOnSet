@@ -1,3 +1,4 @@
+import { readBlocking } from './motionPlan.ts'
 import type { Shot } from './types.ts'
 
 const fields = {
@@ -8,6 +9,7 @@ const fields = {
   description: '画面与动作',
   dialogue: '对白',
   expectation: '预期效果与衔接',
+  blocking: '动作与首尾状态',
   transition: '转场设计',
   beatCue: '踩点节奏',
   voiceDirection: '语气、重音与停顿',
@@ -21,7 +23,12 @@ export function applyShotDraft(base: Shot, draft: Shot, current: Shot): Shot {
   const next = { ...current }
   const changed = new Set<keyof typeof fields>()
   function merge<K extends keyof typeof fields>(key: K) {
-    const value = (s: Shot) => (key === 'characters' ? s.characters.join('、') : s[key])
+    const value = (s: Shot) =>
+      key === 'characters'
+        ? s.characters.join('、')
+        : key === 'blocking'
+          ? JSON.stringify(s.blocking)
+          : s[key]
     if (value(base) === value(draft) || value(current) === value(draft)) return
     if (value(base) !== value(current))
       throw Error(
@@ -32,17 +39,25 @@ export function applyShotDraft(base: Shot, draft: Shot, current: Shot): Shot {
   }
   for (const key of Object.keys(fields) as (keyof typeof fields)[]) merge(key)
   if (!changed.size) return current
+  if (changed.has('blocking') || changed.has('seconds')) {
+    if (current.blocking && !next.blocking) throw Error('请保留动作计划，按修改后的内容填写。')
+    if (next.blocking) {
+      next.blocking = readBlocking(next.blocking, next.seconds)
+      delete next.needsBlocking
+    }
+  }
   next.audit = undefined
   next.draftDirection = undefined
   next.videoOutdated = !!(current.video || current.synced)
-  const core = ['scene', 'characters', 'camera', 'seconds', 'description', 'dialogue'] as const
+  const core = ['scene', 'characters', 'camera', 'seconds', 'description', 'dialogue', 'blocking'] as const
   if (!core.some((key) => changed.has(key))) {
     next.quality = undefined
     if (changed.has('expectation') && current.keyFrame) next.framesOutdated = true
     return next
   }
   next.framesOutdated = !!(current.storyFirst || current.keyFrame)
-  if (changed.has('camera') || changed.has('description')) next.videoPrompt = undefined
+  if (changed.has('camera') || changed.has('description') || changed.has('blocking'))
+    next.videoPrompt = undefined
   if (current.video || current.dubbing || current.pendingRun || current.synced) {
     next.cues = current.cues?.filter((a) => a.source === 'plan' && a.start < next.seconds)
   } else {

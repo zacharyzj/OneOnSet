@@ -31,6 +31,7 @@ export type WorkflowRequest = {
   autoCast?: boolean
 }
 export type WorkflowContext = {
+  autoDirect?: boolean
   request: WorkflowRequest
   connections?: Connections
   signal: AbortSignal

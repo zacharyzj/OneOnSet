@@ -3,6 +3,8 @@ import { readDataURL } from './importFiles.ts'
 import { sampleVideo } from './wanFrames.ts'
 import { parseDialogue } from './voiceTurns.ts'
 import type { Shot } from './types.ts'
+import type { VoicePlan } from './dialogueReview.ts'
+import { requireGuideContent } from './voiceTrack.ts'
 
 export function usableTake(s?: Partial<Shot>, tailOnly = false) {
   // Speech uncertainty in the middle of a take need not discard a clean, silent
@@ -131,9 +133,10 @@ export async function speechInput(
   }
   return monoPcmWav({ length: size, sampleRate: rate, numberOfChannels: 1, getChannelData: () => pcm })
 }
-export async function screenSpeech(s: Shot) {
+export async function screenSpeech(s: Shot, plan?: VoicePlan) {
   if (!s.dubbing || !hasVisibleSpeech(s)) return undefined
   const wav = await speechInput(s.dubbing.audio, s.seconds, s.dubbing.dialogue?.turns)
+  if (plan) requireGuideContent(new Uint8Array(await wav.arrayBuffer()), plan)
   return (await readDataURL(wav)).split(',')[1]
 }
 export async function wanInputs(s: Shot, prev: Shot | undefined, ratio: string, signal: AbortSignal) {

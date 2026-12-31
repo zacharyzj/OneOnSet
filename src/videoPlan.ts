@@ -69,7 +69,13 @@ export function clipLabel(shot: Shot) {
       ? 'MiniMax H3 正式视频 · ' +
         (source.fps ?? 24) +
         ' fps' +
-        (source.audio ? ' · 配音引导' : source.audio === false ? ' · 仅图文' : '')
+        (source.nativeVoice
+          ? ' · 原生对白'
+          : source.audio
+            ? ' · 配音引导'
+            : source.audio === false
+              ? ' · 仅图文'
+              : '')
       : source || shot.videoS2V || typeof shot.videoLightx2v === 'boolean'
         ? 'Wan 正式视频'
         : '已有视频 · 生成模型未记录'

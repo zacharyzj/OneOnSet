@@ -1,3 +1,5 @@
+import { h3Dialogue } from './h3Dialogue.ts'
+import { type VoiceMode, routeNames } from './voiceRoute.ts'
 import { takeSource } from './takeSource.ts'
 import { voiceIssue } from './shotTimeline.ts'
 import { hasVisibleSpeech, previousMotion, soundIssue } from './wanSound.ts'
@@ -86,6 +88,7 @@ export function VideoBatch({
   const [seed, setSeed] = useState('')
   const [allowH3, setAllowH3] = useState(!!p.routeH3Action)
   const [continueH3, setContinueH3] = useState(p.h3Continuity !== false)
+  const [dialogue, setDialogue] = useState<VoiceMode | ''>('')
   const [guideH3, setGuideH3] = useState(p.h3Audio !== false)
   const [routing, setRouting] = useState(!!p.wanRouting)
   const [autoRework, setAutoRework] = useState(p.wanRework !== false)
@@ -213,12 +216,30 @@ export function VideoBatch({
     attentionGroups.set(label, (attentionGroups.get(label) ?? 0) + 1)
   }
   const speechShots = localItems.filter((item) => modelFor(item.shot) === wanSoundModel.id)
-  const h3Status = state?.videos?.[h3Model.id]
+  const h3Status = comfyVideoStatus(state, h3Model.id)
   const h3Shots = localItems.filter(({ shot }) => local && modelFor(shot) === h3Model.id && !shot.pendingRun)
-  const h3Voices = new Set(
-    h3Shots.filter(({ shot }) => hasVisibleSpeech(shot) && !!shot.dubbing?.audio?.size),
+  const routes = new Map(
+    h3Shots.map(({ shot }) => [shot, h3Dialogue(p, shot, h3Status, dialogue || undefined, guideH3)]),
   )
-  const canGuideH3 = !!(h3Status?.ready && h3Status.h3Audio && h3Voices.size)
+  const planned = Array.from(routes.values()).filter((r) => r.voicePlan)
+  const nativeCount = planned.filter((r) => r.h3Native).length
+  const voiceIssueLabel = h3Shots
+    .map(({ shot, label }) => {
+      const v = routes.get(shot)
+      return v?.voicePlan && v.issue ? label + ' · ' + v.issue : ''
+    })
+    .find(Boolean)
+  const h3Voices = new Set(
+    h3Shots.filter(
+      ({ shot }) => !routes.get(shot)?.voicePlan && hasVisibleSpeech(shot) && !!shot.dubbing?.audio?.size,
+    ),
+  )
+  const plannedGuides = planned.filter((r) => r.voicePlan?.route === 'guided').length
+  const canGuideH3 = !!(
+    h3Status?.ready &&
+    h3Status.h3Audio &&
+    (h3Voices.size || plannedGuides || nativeCount)
+  )
   const sendH3 = canGuideH3 && guideH3
   const h3Ends = h3Shots.filter(({ shot }) => !!shot.h3EndFrame)
   const h3EndingIssue = h3Ends.length
@@ -230,7 +251,8 @@ export function VideoBatch({
         ? count > 1 && configured(shot).provider === 'comfyui'
           ? ''
           : '请先找回上次渲染。'
-        : configured(shot).provider === 'comfyui'
+        : configured(shot).provider === 'comfyui' &&
+            !(shot.dubbing?.native && (routes.get(shot)?.h3Native || routes.get(shot)?.h3Audio))
           ? voiceIssue(p, shot)
           : ''
       return error && label + ' · ' + error
@@ -301,11 +323,24 @@ export function VideoBatch({
           cloudJob: provider === 'customVideo' ? tasks.records.get(item.shot.id) : undefined,
           durable: durableJob,
           localModel: durableJob ? modelFor(item.shot) : undefined,
-          h3Audio: onDevice && modelFor(item.shot) === h3Model.id ? sendH3 && h3Voices.has(item) : undefined,
+          ...(routes.get(item.shot)?.voicePlan
+            ? {
+                voicePlan: routes.get(item.shot)?.voicePlan,
+                h3Audio: routes.get(item.shot)?.h3Audio,
+                h3Native: routes.get(item.shot)?.h3Native,
+                h3Fallback: routes.get(item.shot)?.h3Fallback,
+                voiceOverride: dialogue || undefined,
+              }
+            : {
+                h3Audio:
+                  onDevice && modelFor(item.shot) === h3Model.id ? sendH3 && h3Voices.has(item) : undefined,
+              }),
           h3Continuity: onDevice && modelFor(item.shot) === h3Model.id && continueH3,
           autoRework:
             durableJob &&
-            ((vision && canReview(p)) || (autoTiming && hasVisibleSpeech(item.shot))) &&
+            (!!routes.get(item.shot)?.h3Fallback ||
+              (vision && canReview(p)) ||
+              (autoTiming && hasVisibleSpeech(item.shot))) &&
             autoRework,
           localSeed:
             durableJob && seedMode !== 'random'
@@ -323,7 +358,8 @@ export function VideoBatch({
       items === waiting ? '' : note,
       durable || canGuideH3
         ? {
-            ...(durable ? { wanRouting: routing, wanRework: autoRework, routeH3Action: allowH3 } : {}),
+            ...(durable ? { wanRework: autoRework } : {}),
+            ...(durable && !tiered && !h3 ? { wanRouting: routing, routeH3Action: allowH3 } : {}),
             ...(h3Shots.length ? { h3Continuity: continueH3 } : {}),
             ...(canGuideH3 ? { h3Audio: guideH3 } : {}),
           }
@@ -702,7 +738,7 @@ export function VideoBatch({
                       导演按镜头选用本机已就绪模型，保留单镜控制
                     </label>
                   )}
-                  {!tiered && !h3 && routing && state?.videos?.[h3Model.id]?.ready && (
+                  {!tiered && !h3 && routing && h3Status?.ready && (
                     <label>
                       <input
                         type="checkbox"
@@ -722,7 +758,8 @@ export function VideoBatch({
                       。指定种子只固定随机输入。
                     </small>
                   )}
-                  {((canReview(p) && vision) ||
+                  {(planned.some((r) => r.h3Fallback) ||
+                    (canReview(p) && vision) ||
                     (autoTiming && chosen.some(({ shot }) => hasVisibleSpeech(shot)))) && (
                     <label>
                       <input
@@ -751,7 +788,50 @@ export function VideoBatch({
                   </small>
                 </>
               )}
-              {h3Shots.length > 0 && (
+              {h3Shots.some(({ shot }) => shot.dialogue.trim()) && (
+                <>
+                  <label>
+                    对白方式
+                    <select value={dialogue} onChange={(e) => setDialogue(e.target.value as VoiceMode | '')}>
+                      <option value="">沿用分镜 / 旧工程</option>
+                      <option value="auto">按剧情选择</option>
+                      <option value="native">H3 原生优先</option>
+                      <option value="guided">独立配音引导 · Qwen</option>
+                    </select>
+                  </label>
+                  {planned.length > 0 && (
+                    <>
+                      <small>
+                        本次原生 {nativeCount} 镜，配音引导 {planned.filter((r) => r.h3Audio).length}{' '}
+                        镜，画外音 {planned.filter((r) => r.voicePlan?.route === 'offscreen').length}{' '}
+                        镜。已有干声和绑定音色优先。
+                      </small>
+                      {Array.from(
+                        new Set(
+                          planned.map((r) => routeNames[r.voicePlan!.route] + ' · ' + r.voicePlan!.reason),
+                        ),
+                      ).map((label) => (
+                        <small key={label}>{label}</small>
+                      ))}
+                      {nativeCount > 0 && (
+                        <small>
+                          {durable && planned.some((r) => r.h3Fallback) && autoRework
+                            ? '缺轨、静音或已确认的口型问题可回退到本机 Qwen 一次。'
+                            : '本次不自动回退。'}{' '}
+                          原句、音色和收尾仍需逐镜听审。
+                        </small>
+                      )}
+                      {planned.some((r) => r.h3Audio) && (
+                        <small>
+                          无干声的单人镜头将用本机 Qwen 预设生成配音。仅发送画内独立人声，原生试拍保留为对照。
+                        </small>
+                      )}
+                    </>
+                  )}
+                  {voiceIssueLabel && <small className="warn">{voiceIssueLabel}</small>}
+                </>
+              )}
+              {(h3Shots.length > planned.length || plannedGuides > 0 || nativeCount > 0) && (
                 <>
                   <label>
                     <input
@@ -763,11 +843,14 @@ export function VideoBatch({
                     用画内配音引导 H3
                   </label>
                   <small>
-                    本次 {h3Shots.length} 个 H3 镜头，送入画内配音 {sendH3 ? h3Voices.size : 0} 镜。
+                    本次 {h3Shots.length} 个 H3 镜头，送入画内配音{' '}
+                    {sendH3 ? h3Voices.size + plannedGuides : 0} 镜。
                     {!h3Status?.ready || !h3Status.h3Audio
                       ? h3AudioStatus(h3Status)
-                      : !h3Voices.size
-                        ? '未找到画内配音，可先到「配音与配乐」生成对白。'
+                      : !h3Voices.size && !plannedGuides
+                        ? nativeCount
+                          ? '原生镜头仅回退时使用配音引导。'
+                          : '未找到画内配音，可先到「配音与配乐」生成对白。'
                         : !sendH3
                           ? h3Ends.length
                             ? '本次不发送配音。'
@@ -1013,6 +1096,7 @@ export function VideoBatch({
                 missingFrames ||
                 invalidLength ||
                 !!blockedControl ||
+                !!voiceIssueLabel ||
                 !!issue ||
                 blockedSeed
               }

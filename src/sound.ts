@@ -175,6 +175,9 @@ export type Dubbing = {
   }
   source?: import('./shotTimeline.ts').VoiceSource
   timeline?: import('./shotTimeline.ts').SpeechCue[]
+  // A decoded copy of the native track. The mixer mutes the video whenever
+  // dubbing is present, so post-processing never loses or doubles the voice.
+  native?: true
   upload?: Blob
   instructed?: boolean
   delivery?: import('./performance.ts').DeliveryChoice

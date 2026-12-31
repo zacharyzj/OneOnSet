@@ -73,7 +73,7 @@ test('离开项目暂停连播，手动导出跨页继续，任务中心可停�
   await center.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(center).not.toBeVisible()
   const result = await download
-  expect(result.suggestedFilename()).toMatch(/第1集\.(webm|mp4)$/)
+  expect(result.suggestedFilename()).toMatch(/第1集-送审版\.(webm|mp4)$/)
   expect((await stat(await result.path())).size).toBeGreaterThan(10000)
   expect(downloads).toEqual([result.suggestedFilename()])
   await expect(busy).toHaveAttribute('data-busy', 'false')

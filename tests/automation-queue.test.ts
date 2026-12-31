@@ -827,6 +827,19 @@ test('MCP 状态查询、启动本机服务、取消待找回任务以及修改�
   assert.equal(shotOut.framesOutdated, true)
   assert.equal(shotOut.videoOutdated, true)
 
+  const address = { projectId: a.id, episode: 1, shot: 1 }
+  const plan = {
+    source: '芽衣缓步入林',
+    entry: '林外',
+    exit: '林中',
+    tempo: 'natural',
+    beats: [{ kind: 'walk', at: 0.1, until: 3.8 }],
+  }
+  await queue.call('update_shot', { ...address, blocking: JSON.stringify(plan) })
+  assert.deepEqual(projects.get(a.id)!.episodes[0].shots[0].blocking, plan)
+  await assert.rejects(queue.call('update_shot', { ...address, seconds: 3 }), /时刻/)
+  await assert.rejects(queue.call('update_shot', { ...address, blocking: 'bad' }), /JSON/)
+  assert.equal(projects.get(a.id)!.episodes[0].shots[0].seconds, 4)
   // Never clear a different receipt attached to the same shot in the meantime.
   projects.set(a.id, withPending)
   const replacement = structuredClone(withPending)

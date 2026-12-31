@@ -1,3 +1,4 @@
+import { readBlocking } from './motionPlan.ts'
 import { loadAgentDefaults } from './agentSettings.ts'
 import { castVoices } from './dubbingVoice.ts'
 import { batchVoiceSlot, postSlot, type LocalSlot } from './soundScheduling.ts'
@@ -482,13 +483,40 @@ export class WorkflowQueue {
         updated.seconds = args.seconds
         timingChanged = true
       }
+      if (args.blocking !== undefined || (timingChanged && updated.blocking)) {
+        let value: unknown = updated.blocking
+        if (args.blocking !== undefined) {
+          if (typeof args.blocking !== 'string') throw Error('动作计划需使用 JSON 字符串。')
+          try {
+            value = JSON.parse(args.blocking)
+          } catch {
+            throw Error('动作计划不是有效的 JSON 字符串。')
+          }
+        }
+        const plan = readBlocking(value, updated.seconds)
+        if (JSON.stringify(plan) !== JSON.stringify(updated.blocking)) {
+          updated.blocking = plan
+          delete updated.needsBlocking
+          updated.videoPrompt = undefined
+          visualChanged = true
+        }
+      }
+      if (visualChanged || timingChanged) {
+        updated.audit = undefined
+        updated.draftDirection = undefined
+      }
+      if (args.voiceMode !== undefined) {
+        if (args.voiceMode !== 'auto' && args.voiceMode !== 'guided' && args.voiceMode !== 'native')
+          throw Error('配音方式无效。')
+        updated.voiceMode = args.voiceMode
+      }
       if (typeof args.tier === 'string') {
         updated.tierOverride = args.tier === 'auto' ? undefined : (args.tier as 'standard' | 'premium')
       }
       if (typeof args.beatCue === 'string') updated.beatCue = args.beatCue.trim() || undefined
       if (typeof args.transition === 'string') updated.transition = args.transition.trim() || undefined
       if (visualChanged && (updated.firstFrame || updated.keyFrame)) updated.framesOutdated = true
-      if ((visualChanged || timingChanged) && updated.video) updated.videoOutdated = true
+      if ((visualChanged || timingChanged) && (updated.video || updated.synced)) updated.videoOutdated = true
       const next: Project = {
         ...p,
         episodes: p.episodes.map((ep, i) =>
@@ -639,6 +667,7 @@ export class WorkflowQueue {
         const started = performance.now()
         const ctx: WorkflowContext = {
           request,
+          autoDirect: r.action === 'auto_direct',
           signal: controller.signal,
           connections: this.host.connections(),
           note,

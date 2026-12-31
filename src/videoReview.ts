@@ -44,6 +44,7 @@ const rules = `你负责复核短剧的一个镜头。联图按从左到右、�
 按 expectation 检查动作结果和镜尾，voiceDirection 与 intonation 只用于对照可见表情。注意受姿态影响长时间闭眼、嘴部开合过小、说完未收口等现象，证据不足时留空。
 若有行走动作，对照地砖缝或地面固定参照物观察脚掌接地和蹬离，区分运镜、整体平移与脚步滑行。脚步看不清就明确说“脚步看不清”，没有行走要求时不强求迈步。
 你看到的是间隔抽帧。只列出有画面依据的疑点，标注对应时间和可见依据。不推断未显示的帧，不保证脸部一致、腿脚正常或动作连续。看不清的部分写进摘要，不当作缺陷。
+逐项对照 blocking 的起止姿态、动作时刻和实际运动提示。区分常速步行、奔跑、制动、转头、说话与有意慢动作。比较人物局部相对固定地标的位移、可见触地间隔和重心，避免把运镜当成演员速度。缺连续证据说明需原速复核。明确漏掉制动或主体几乎不动而只有背景在动，记为 motion 并 reject。抽帧不代替切点两侧各 1.5 秒连续回放和整片三遍审查。
 有接镜与事件边界联图时，OUT 为前镜最后半秒、IN 为本镜起始，AT 为动作和发声边界附近。比较方向、服饰、道具、光线、切点，不要把反打或转场误判为错误。看不到前镜时不得声称接镜已验证。只记录能看到的断裂、撞击、绷紧、奔跑、惊醒、转向时间，observed 为对象数组，kind 取 snap、impact、creak、gallop、wake、turn，start 和可选 end 为本镜秒数。无法定位则留空。verdict 取 pass、reject、uncertain，主要动作缺失、上述明确的空间错接、表情、身份、受力或闯入问题、明显穿模或有下述确凿口型错误才 reject，遮挡、模糊、缺少判断证据填 uncertain。issueKind 取 pose、motion 接续动作受限、action、identity、speech、flicker、lip 或空串。
 有 lipCheckpoints 时，第二张图每个 V 行对应一个实测画内发声段，V1 对应数组第 1 项。逐段核对 before 起音前、during 发声中、after 收声后的嘴形和动作。两声呼喊要分开检查。依据说话人及听者在画面中的位置，检查是否错人。区分自然换气、笑容、表情性张嘴和不合表演意图的持续张嘴。无依据、口部不清、画外、未找到对应人物或缺少所需时刻时，不得据此拒绝。
 如有明确口型错误，verdict 填 reject，issueKind 填 lip，issues 写清秒数、角色和嘴形变化，lip 填 {"index":1,"kind":"open","samples":[1.09,1.56]}，index 为对应 V 编号。open 表示尾音后两格仍明显大张且末格距收声超过 0.4 秒，samples 抄该段所有 after 秒数。其余三类抄该段全部三个 during 秒数。missed 表示三格均闭嘴漏说该段，early 表示第一格开口但第二和第三格已明显过早闭嘴，wrong 表示已确认说话人与听众错位发声。仅填证据最清楚的一处，逐格照抄实测抽样秒数，不得估算。其余情况不填 lip。
@@ -174,6 +175,7 @@ export async function reviewVideo(
       sceneLayout: scenePlan(p, shot)?.layout,
       faceSheet: faces ? (evidence ? 3 : 2) : undefined,
       checkpoints: beatPrompt(shot, 'check') || undefined,
+      blocking: shot.blocking,
       motion: shot.renderRun?.prompt.trim() || shot.direction?.motion.trim(),
       speechBeats: shot.videoWanCue,
       lipCheckpoints: checks.length ? checks : undefined,

@@ -265,3 +265,85 @@ test('成片对比需确认镜头映射，时长不同不猜；换 B 版保留 A
   await page.screenshot({ path: test.info().outputPath('narrow.png') })
   expect(errors).toEqual([])
 })
+
+test('成片验收需要同版连续切点、各镜与三遍独立原速证据，拒绝跳播并在重开后保留', async ({ page }) => {
+  const { dialog, open, click, load, errors } = await setup(page)
+  const movie = sample(6000)
+  const approval = dialog.getByRole('button', { name: '保存已验收成片' })
+  const panel = dialog.getByRole('region', { name: '成片验收' })
+  const pass = panel.getByRole('button', { name: '通过', exact: true })
+  const video = panel.getByLabel('验收播放')
+  const bind = async () => {
+    await click('成片验收')
+    await load('A', movie)
+    await click('关联分镜')
+    await click('确认关联')
+    await expect(approval).toBeDisabled()
+  }
+  await bind()
+  const note = panel.getByLabel('本项审查依据')
+  await note.fill('从左到右完整运动。')
+  await expect(pass).toBeDisabled()
+  await click('原速连播')
+  await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.15)
+  await video.evaluate((v) => {
+    ;(v as HTMLVideoElement).currentTime = 1.75
+  })
+  await expect(panel.getByRole('alert')).toBeVisible()
+  await expect(pass).toBeDisabled()
+  for (const [i, text] of [
+    '第一镜移动',
+    '切点 1 连看',
+    '第二镜移动',
+    '切点 2 连看',
+    '第三镜移动',
+    '画面完整',
+    '原声片段未跳过',
+    '声画同版',
+  ].entries()) {
+    await note.fill(text)
+    await click('原速连播')
+    if (i === 6) await expect(video).toBeHidden()
+    await expect(pass).toBeEnabled({ timeout: 11000 })
+    if (i === 0 || i === 2) {
+      const end = i === 0 ? 2 : 4
+      // Playing through the boundary must not leave the next shot on screen.
+      await expect
+        .poll(() =>
+          video.evaluate((v, end) => {
+            const player = v as HTMLVideoElement
+            return (
+              player.paused && !player.seeking && player.currentTime >= end - 0.1 && player.currentTime < end
+            )
+          }, end),
+        )
+        .toBe(true)
+    }
+    if (i === 1) {
+      await click('存疑')
+      await expect(pass).toBeDisabled()
+      await click('原速连播')
+      await expect(pass).toBeEnabled({ timeout: 7000 })
+      await note.fill('复看切点前后确认两端动作')
+    }
+    await pass.click()
+    await expect(panel.getByText(i + 1 + ' / 8 项通过')).toBeVisible()
+  }
+  await expect(approval).toBeEnabled()
+  const [download] = await Promise.all([page.waitForEvent('download'), approval.click()])
+  expect(download.suggestedFilename()).toMatch(/已验收.*webm$/)
+  await open()
+  await click('成片验收')
+  await load('A', movie)
+  await expect(approval).toBeEnabled()
+  await load('A', sample(6000, true, '#801911'))
+  await click('关联分镜')
+  await click('确认关联')
+  await expect(approval).toBeDisabled()
+  await expect(panel.getByText('0 / 8 项通过')).toBeVisible()
+  await note.fill('第 1 镜缺动作')
+  await click('不通过')
+  await expect(panel.getByText(/已保留本版问题/)).toBeVisible()
+  await expect(approval).toBeDisabled()
+  expect(errors).toEqual([])
+})

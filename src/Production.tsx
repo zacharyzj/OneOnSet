@@ -39,6 +39,7 @@ import { readReference } from './importFiles.ts'
 import { download, episodeTargetSeconds, labels as providerLabels } from './project.ts'
 import { Modal } from './ui.tsx'
 import { useClipSound } from './useClipSound.ts'
+import { MotionEditor } from './MotionEditor.tsx'
 import { applyShotDraft } from './shotDraft.ts'
 import type { DeskOpen } from './DesignDesk.tsx'
 import { AssetGrid } from './AssetGrid.tsx'
@@ -716,6 +717,12 @@ function ShotForm({
             onChange={(e) => write({ ...draft, expectation: e.target.value })}
           />
         </label>
+        <MotionEditor
+          value={draft.blocking}
+          canCancel={!shot.blocking}
+          required={!!draft.needsBlocking}
+          onChange={(blocking) => write({ ...draft, blocking })}
+        />
         <div className="pr-fields">
           <label>
             转场设计
@@ -786,9 +793,12 @@ function ShotForm({
             保存镜头
           </button>
         </div>
-        {shot.videoPrompt && (draft.camera !== shot.camera || draft.description !== shot.description) && (
-          <small className="warn">修改画面或运镜后将使用新分镜，替换原视频返工提示词。</small>
-        )}
+        {shot.videoPrompt &&
+          (draft.camera !== shot.camera ||
+            draft.description !== shot.description ||
+            draft.blocking !== shot.blocking) && (
+            <small className="warn">修改画面、动作或运镜后将使用新分镜，替换原视频返工提示词。</small>
+          )}
       </form>
     </Modal>
   )
@@ -932,7 +942,7 @@ function ShotRecords({ shot, label, pause }: { shot: Shot; label: string; pause:
               <p>{direction.motion}</p>
               {shot.videoWanCue && (
                 <>
-                  <h3>本机 Wan 追加的对白节奏</h3>
+                  <h3>本机视频生成时追加的对白节奏</h3>
                   <p>{shot.videoWanCue}</p>
                 </>
               )}
@@ -1074,12 +1084,15 @@ function Studio(props: Props & { back: () => void }) {
             index,
             source: {
               file: blob,
-              label: '最近导出 · ' + title,
+              label: '最近导出 · 送审版 · ' + title,
               map: cutMap(episode),
               fps: exportProfile(episode.shots.map(exportTake)).fps,
             },
           })
-        download(url, title + (blob.type.includes('webm') ? '.webm' : '.mp4'))
+        download(
+          url,
+          title + (onlyShot === undefined ? '-送审版' : '') + (blob.type.includes('webm') ? '.webm' : '.mp4'),
+        )
         setTimeout(() => URL.revokeObjectURL(url), 60_000)
       },
     )
@@ -1163,7 +1176,7 @@ function Studio(props: Props & { back: () => void }) {
                   ? '请先生成全部镜头视频'
                   : previews
                     ? '本集包含 ' + previews + ' 个离线预演'
-                    : '按当前顺序合并视频'
+                    : '导出送审版，完成「审片与对比 → 成片验收」后可另存已验收成片'
               }
               disabled={busy || ready < shots.length}
               onClick={() => void downloadEpisode()}

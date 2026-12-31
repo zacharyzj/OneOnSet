@@ -1,5 +1,6 @@
 import { episodeTargetSeconds } from './project.ts'
-import { mediaAgent, shotTier, shotVideoAgent } from './media.ts'
+import { projectVoicePlan } from './voiceRoute.ts'
+import { h3Model, mediaAgent, shotTier, shotVideoAgent } from './media.ts'
 import { videoModelFor, videoStats } from './videoPlan.ts'
 import { isPreview } from './videoSource.ts'
 import { scenePlan } from './sceneContinuity.ts'
@@ -107,6 +108,10 @@ export function stageView(p: Project, s: Shot, position: number, state?: ComfySt
   const agent = shotVideoAgent(p, s)
   const run = s.renderRun
   const location = scenePlan(p, s)
+  const voicePlan =
+    agent.provider === 'comfyui' && videoModelFor(p, s, state) === h3Model.id
+      ? projectVoicePlan(p, s, state?.videos?.[h3Model.id])
+      : undefined
   return {
     shot: position,
     seconds: s.seconds,
@@ -120,6 +125,32 @@ export function stageView(p: Project, s: Shot, position: number, state?: ComfySt
     keyFrame: !!s.keyFrame,
     framesOutdated: !!s.framesOutdated,
     voice: !!s.dubbing,
+    ...(voicePlan
+      ? {
+          voiceMode: s.voiceMode,
+          voicePlan: { route: voicePlan.route, reason: voicePlan.reason, windows: voicePlan.windows },
+        }
+      : {}),
+    ...(s.voiceTake
+      ? {
+          voiceTake: {
+            route: s.voiceTake.plan.route,
+            fault: s.voiceTake.fault,
+            warning: s.voiceTake.warning,
+            reason: s.voiceTake.plan.reason,
+          },
+        }
+      : {}),
+    ...(s.alternative?.voiceTake
+      ? {
+          voiceCandidate: {
+            route: s.alternative.voiceTake.plan.route,
+            reason: s.alternative.voiceTake.plan.reason,
+            issue: s.alternative.voiceTake.fault ?? s.alternative.voiceTake.warning,
+          },
+        }
+      : {}),
+    ...(s.nativeTrial?.renderRun?.id ? { nativeTrial: s.nativeTrial.renderRun.id } : {}),
     voiceDirection: s.voiceDirection,
     ...(s.transition ? { transition: s.transition } : {}),
     ...(s.beatCue ? { beatCue: s.beatCue } : {}),
@@ -171,10 +202,37 @@ export function projectView(p: Project, episode?: number, shot?: number, state?:
     }
   const shots = selected(p, { episode, shot })
   const e = p.episodes[episode - 1]
+  const speaking = new Set(
+    e.shots.filter((s) => s.blocking?.beats.some((b) => b.kind === 'speak')).map((s) => s.id),
+  )
+  const voiceIds = new Set(e.shots.filter((s) => s.voiceTake).map((s) => s.id))
+  const expected = (map?: { id: string }[]) =>
+    (map?.length ?? 0) * 2 +
+    2 +
+    (map?.filter((row) => voiceIds.has(row.id)).length ?? 0) +
+    (map?.filter((row) => speaking.has(row.id)).length ?? 0)
   return {
     ...base,
     episode,
     episodeTitle: e.title,
+    delivery: {
+      export: '送审版，须按当前文件指纹在成片验收中复核。',
+      records: (e.reviewBook?.films ?? []).flatMap((f) =>
+        f.checks
+          ? [
+              {
+                key: f.key,
+                reviewed: f.checks.decisions.length,
+                expected: expected(f.map),
+                unreviewed: Math.max(0, expected(f.map) - f.checks.decisions.length),
+                open: f.checks.decisions
+                  .filter((d) => d.state !== 'pass')
+                  .map((d) => ({ id: d.id, state: d.state })),
+              },
+            ]
+          : [],
+      ),
+    },
     episodeSeconds: e.shots.reduce((n, s) => n + s.seconds, 0),
     outline: e.outline,
     body: shot ? undefined : e.body.slice(0, 12000),
@@ -190,6 +248,8 @@ export function projectView(p: Project, episode?: number, shot?: number, state?:
             description: s.description,
             dialogue: s.dialogue,
             expectation: s.expectation,
+            blocking: s.blocking,
+            needsBlocking: s.needsBlocking,
             videoPrompt: s.videoPrompt,
             reviewDetail: s.quality?.review,
             audit: s.audit,

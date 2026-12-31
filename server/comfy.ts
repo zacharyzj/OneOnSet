@@ -200,9 +200,21 @@ async function probe(
         ['audio', 'audio_vae'].every((key) => !!(guide?.optional?.[key] ?? guide?.required?.[key])) &&
         Array.isArray(files) &&
         files.includes(h3AudioVae)
+      const accepts = (name: string, keys: string[]) => {
+        const portInput = info[name]?.input
+        return keys.every((k) => portInput?.required?.[k] || portInput?.optional?.[k])
+      }
+      const h3Native =
+        accepts('VAEDecodeAudio', ['samples', 'vae']) &&
+        accepts('TrimAudioDuration', ['audio', 'start_index', 'duration']) &&
+        accepts('CreateVideo', ['audio']) &&
+        Array.isArray(files) &&
+        files.includes(h3AudioVae)
       return {
         port,
         ready: true,
+        h3Native,
+        h3LastNative: h3Native && h3Last,
         h3Audio,
         h3Last,
         h3TrimGuide,
@@ -211,7 +223,8 @@ async function probe(
           '本机端口 ' +
           port +
           ' · 8 步 · 24 fps · ' +
-          (h3Audio ? '支持配音引导' : '仅无声') +
+          (h3Audio ? '支持配音引导' : h3Native ? '无配音引导' : '仅无声') +
+          (h3Native ? ' · 支持原生对白' : '') +
           (h3Last ? ' · 支持指定尾帧' : ''),
       }
     }
@@ -289,6 +302,7 @@ export async function comfyStatus(
   env?: Map<Port, Environment>,
   preferH3Audio = false,
   preferH3End = false,
+  preferH3Native = false,
 ): Promise<ComfyStatus> {
   parent?.throwIfAborted()
   const timeout = AbortSignal.timeout(12_000)
@@ -310,18 +324,23 @@ export async function comfyStatus(
       const states = (id === h3Model.id ? [services[2], ...results] : results).map((r) => r?.videos?.[id])
       if (id === h3Model.id) {
         const guided = states.find((s) => s?.ready && s.h3Audio)
+        const native = states.find((s) => s?.ready && s.h3Native)
         const endpoints = states.filter((s) => s?.ready && s.h3Last)
         const last = endpoints.find((s) => s?.h3TrimGuide) ?? endpoints[0]
+        const nativeLast =
+          endpoints.find((s) => s?.h3TrimGuide && s.h3Native) ?? endpoints.find((s) => s?.h3Native)
         const together =
           endpoints.find((s) => s?.h3TrimGuide && s.h3Audio) ?? endpoints.find((s) => s?.h3Audio)
         // A composite status is for display only. Never send attachments
         // unless one real port can honor the whole request.
+        if (preferH3Native) return [id, (preferH3End ? nativeLast : native) ?? best(states)]
         if (preferH3Audio || preferH3End) {
           const exact = preferH3Audio && preferH3End ? together : preferH3End ? last : guided
           return [id, exact ?? best(states)]
         }
         const selected = best(states)
         let detail = selected.detail
+        if (native && selected !== native) detail += ' · 原生对白使用端口 ' + native.port
         if (guided && selected !== guided) detail += ' · 配音引导使用端口 ' + guided.port
         if (last && selected !== last) detail += ' · 指定尾帧使用端口 ' + last.port
         return [
@@ -330,6 +349,8 @@ export async function comfyStatus(
             ...selected,
             detail,
             h3Audio: !!guided,
+            h3Native: !!native,
+            h3LastNative: !!nativeLast,
             h3Last: !!last,
             h3LastAudio: !!together,
             h3TrimGuide: !!last?.h3TrimGuide,
@@ -483,7 +504,13 @@ async function execute(
   if (!s2v && input.s2v !== undefined) throw Error('仅本机 S2V 接收音频与姿态。')
   const controls = s2v ? checkedSoundInput(input.s2v, input.seconds) : undefined
   const env = new Map<Port, Environment>()
-  const snapshot = await comfyStatus(signal, env, input.h3Speech !== undefined, h3 && !!input.endFrame)
+  const snapshot = await comfyStatus(
+    signal,
+    env,
+    input.h3Speech !== undefined,
+    h3 && !!input.endFrame,
+    input.h3Native,
+  )
   const state = input.lightx2v ? snapshot?.lightx2v : snapshot?.videos?.[model.id]
   signal.throwIfAborted()
   if (!smoke && !input.requireOptimizedSound) {
@@ -492,6 +519,10 @@ async function execute(
   }
   const port = ports.find((n) => n === state?.port)
   if (!state?.ready || !port) throw Error(state?.detail || unavailable)
+  if (input.h3Native && !(input.endFrame ? state.h3LastNative : state.h3Native))
+    throw Error(
+      '本机 H3 原生对白缺少音频解码、裁剪节点或音频 VAE，指定尾帧也需同一端口支持。请改用配音引导。',
+    )
   if (h3 && input.endFrame && input.h3Speech !== undefined && !state.h3LastAudio)
     throw Error('H3 指定尾帧和配音引导需要同一端口同时支持，请关闭其中一项或更新服务。')
   if (h3 && input.endFrame && !state.h3Last)
@@ -524,6 +555,7 @@ async function execute(
       image,
       endImage,
       trimGuide: state.h3TrimGuide,
+      nativeVoice: input.h3Native,
       audio,
       prefix: 'muxu/' + token,
       prompt: input.prompt,
@@ -750,6 +782,14 @@ export function localVideoStatus(
 
 // Older clients and standalone callers retain the original cancellation path.
 export async function comfyVideo(input: VideoInput, signal: AbortSignal, seed?: number) {
+  if (
+    input.h3Native !== undefined &&
+    (input.h3Native !== true ||
+      input.model !== h3Model.id ||
+      input.h3Speech !== undefined ||
+      input.s2v !== undefined)
+  )
+    throw Error('原生对白仅适用于本机 H3，不能同时使用配音引导。')
   if (input.h3Speech !== undefined) {
     if (input.model !== h3Model.id) throw Error('配音引导仅适用于 MiniMax H3。')
     checkedSpeech(input.h3Speech, input.seconds, 'H3')

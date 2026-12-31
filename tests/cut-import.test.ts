@@ -278,6 +278,7 @@ test('工作区剪辑遵循导出选片，只保留在用资产和配音，不�
   a.video = new Blob(['reject'])
   a.processed = undefined
   a.alternative = { video: new Blob(['other']) }
+  a.nativeTrial = { video: new Blob(['unused native']) }
   a.takeHistory = [{ id: 'test', created: 42, seed: 1, state: 'rejected', model: 'demo' }]
   const out = currentCutSnapshot(p)
   const shot = out.episodes[0].shots[0]
@@ -289,7 +290,8 @@ test('工作区剪辑遵循导出选片，只保留在用资产和配音，不�
   )
   assert.deepEqual(Object.keys(out.characterVoices ?? {}), ['小鹿'])
   assert.deepEqual([out.versions, out.messages, out.references, out.memory], [[], [], [], ''])
-  assert.ok(!shot.lastApproved && !shot.alternative && !shot.takeHistory)
+  assert.ok(!shot.lastApproved && !shot.alternative && !shot.takeHistory && !shot.nativeTrial)
+  assert.ok(a.nativeTrial?.video)
   assert.ok(a.lastApproved && a.alternative && a.takeHistory && p.messages.length && p.assets.length === 2)
   delete a.lastApproved
   assert.throws(() => currentCutSnapshot(p), /审核/)

@@ -91,12 +91,14 @@ async function recordShot(
     })
   }
   signal.throwIfAborted()
-  const bounds = shotBounds(p, s, follow)
+  const beats = s.voiceMode && s.blocking?.beats.filter((b) => b.kind === 'speak')
+  const bounds = shotBounds(p, s, follow && !beats?.length)
   const { audio, seconds, turns, performance } = sequenceReadings(
     readings,
     lines.map((l) => l.text),
     s.seconds,
     bounds,
+    beats?.map((b) => b.at),
   )
   const shot = bounds.locked ? s : withPacing(s, seconds)
   const first = turns[0]

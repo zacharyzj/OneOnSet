@@ -4,6 +4,7 @@ import { planAmbience } from './ambience.ts'
 import { activeAmbience } from './shotAmbience.ts'
 import { parseDialogue, type DialogueLine } from './voiceTurns.ts'
 import { clipDuration } from './subtitles.ts'
+import { motionConflicts } from './motionPlan.ts'
 import { beatPrompt } from './actionBeats.ts'
 import { shotTimeline } from './shotTimeline.ts'
 import { plannedView, sceneVisits, viewGuidance } from './sceneContinuity.ts'
@@ -101,10 +102,13 @@ function brief(s: Shot, index: number) {
     dialogue,
     description,
     expectation: s.expectation,
+    blocking: s.blocking,
     sightline: viewGuidance(s) || undefined,
     beatCue: s.beatCue,
     transition: s.transition,
     voiceDirection: s.voiceDirection,
+    voiceMode: s.voiceMode,
+    recordedVoice: s.voiceTake?.plan.route,
     intonation: s.intonation,
     seconds,
     checkpoints: beatPrompt(s, 'check') || undefined,
@@ -198,7 +202,8 @@ export function localReview(episode: Episode, index: number): Audit {
       sound: '预计环境音 · ' + (ambience.labels.join('、') || '安静') + '。成片混音待核验。',
       continuity:
         (beatPrompt(s, 'check') + staging.continuity || '待核对动作衔接与光影变化。') +
-        (s.scene.trim() && episode.shots.some((other) => other.id !== s.id && other.scene.trim() === s.scene.trim())
+        (s.scene.trim() &&
+        episode.shots.some((other) => other.id !== s.id && other.scene.trim() === s.scene.trim())
           ? '对照同场全景核验地标、轴线、出入画和道具状态。'
           : ''),
     },
@@ -240,7 +245,14 @@ export async function auditStoryboard(
 ) {
   const provider = p.agents.director
   const visits = sceneVisits(p, episode)
-  const shots = episode.shots.map((s, i) => ({ ...s, audit: localReview(episode, i) }))
+  const conflicts = episode.shots.map((shot, i) =>
+    motionConflicts({ shot, script: episode.body, next: episode.shots[i + 1] }),
+  )
+  const shots = episode.shots.map((s, i) => {
+    const audit = localReview(episode, i)
+    audit.issues.push(...conflicts[i])
+    return { ...s, audit }
+  })
   if (provider === 'demo') return shots
   publish?.([...shots], 0)
   for (let start = 0; start < shots.length; start += 8) {
@@ -264,6 +276,8 @@ export async function auditStoryboard(
       '按相邻机位和视线目标核对主观镜头的眼高、朝向与遮挡，批次首镜参考 previousView，末镜参考 nextView。邻镜仅作文字参照，不增加审查镜号。检查发现目标、靠近和首次接触之间是否缺少必要的过程，留意同场人流与路线能否接续。检查跨镜及镜内移焦、拉远时的光线变化有无依据，分别记下主体本色、整体环境和局部灯光的待核项。',
       '有 scenePlan 时，在 continuity 对照全景布局 layout、同场首镜 first 与上次同场镜 previous 的镜尾计划 previousEnd，检查机位、地标、轴线、进出路线与道具状态。reference 只标记图片是否存在，不能据此声称看过全景。缺图或过期注明待补。反打按机位推算，不按画面左右机械判错。',
       '按各镜 staging 检查表情与动作设计是否可拍，在对应字段给出待验证的具体时刻和部位。尊重原定景别、遮挡和表演，不能将待检项直接写成已发生的画面缺陷。',
+      '逐个比对 blocking.source、分镜、人物起止、相邻镜头和动作时刻。核对动作是否有时间完成，急跑到静止之间必须有收步。漏项写进 issues。文字通过不能替代投递前检查、相邻镜动态回放和三遍原速验收。',
+      '新对白镜的 voiceMode 为 auto 或 guided。写实单人短句可试原生，系列、多人、固定音色、严格卡点用独立配音引导。核对 speak 各段是否留出起音、尾字、停顿和反应，画外音不驱动嘴部。额外人声、错读、跨镜音色和切点收音留到实听，不可凭文字判定。',
       '按 expectation 核对动作结果、拟音和镜尾接续，按 voiceDirection 与 intonation 核对重音、停顿和音调起伏。没有音高或人声证据时标注待听检，不能用台词推断录音。每条有对白时在记录增加 delivery，按动作与台词选 neutral、startled（先惊后急）、urgent、excited、tender、questioning、angry 之一。在 speech 说明语气转折、重读与收尾。表演提示不能写入台词。',
       '只返回 JSON {"reviews":[' + schema + ']}，每个镜号恰好一次。',
       JSON.stringify({ style: p.style.name, shots: input }),
@@ -289,7 +303,9 @@ export async function auditStoryboard(
       const matches = rows.filter((row) => row.number === number)
       try {
         if (matches.length !== 1) throw Error(failure || '镜号缺失或重复。')
-        shots[number - 1] = { ...s, audit: parseAudit(matches[0], provider) }
+        const audit = parseAudit(matches[0], provider)
+        audit.issues = [...new Set([...audit.issues, ...conflicts[number - 1]])]
+        shots[number - 1] = { ...s, audit }
       } catch (e) {
         shots[number - 1] = {
           ...s,

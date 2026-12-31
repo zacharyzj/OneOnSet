@@ -1,3 +1,4 @@
+import { validCutReview, type CutReview } from './cutChecks.ts'
 import { exportTake } from './cutSelection.ts'
 import { clipDuration } from './subtitles.ts'
 import { intIn, isDigest, record } from './takeSource.ts'
@@ -24,49 +25,14 @@ export type FilmReview = {
   duration: number
   map?: ReviewMap
   heard: Segment[]
+  checks?: CutReview
 }
 export type ReviewBook = { v: 1; issues: ReviewIssue[]; films: FilmReview[] }
 export const emptyReview: ReviewBook = { v: 1, issues: [], films: [] }
 export const segmentMs = 10000
 const maxTime = 24 * 3600 * 1000
 
-// Local content identity, independent of the file name and modification date.
-// Hash all bytes with a bounded working set, including the final short block.
-// This is a versioned review key, not the delivery file's SHA-256 checksum.
-const keys = new WeakMap<Blob, string>()
-export async function mediaKey(file: Blob, signal: AbortSignal, report?: (n: number) => void) {
-  signal.throwIfAborted()
-  const cached = keys.get(file)
-  if (cached) return cached
-  if (!file.size || file.size > 128 * 1024 ** 3) throw Error('请选择不超过 128 GiB 的有效视频。')
-  const block = 4 * 1024 ** 2
-  const tag = new TextEncoder().encode('OneOnSet/review/1/' + file.size + '/')
-  const data = new Uint8Array(tag.length + Math.ceil(file.size / block) * 32)
-  data.set(tag)
-  for (let pos = 0; pos < file.size; pos += block) {
-    signal.throwIfAborted()
-    const part = await file.slice(pos, pos + block).arrayBuffer()
-    data.set(new Uint8Array(await crypto.subtle.digest('SHA-256', part)), tag.length + 32 * (pos / block))
-    report?.(Math.min(100, Math.floor((100 * (pos + block)) / file.size)))
-  }
-  const key = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (c) =>
-    c.toString(16).padStart(2, '0'),
-  ).join('')
-  signal.throwIfAborted()
-  keys.set(file, key)
-  return key
-}
-export function timecode(ms: number) {
-  const n = Math.max(0, Math.round(ms))
-  const pad = (v: number) => String(v).padStart(2, '0')
-  return (
-    pad(Math.floor(n / 60000)) +
-    ':' +
-    pad(Math.floor(n / 1000) % 60) +
-    '.' +
-    String(n % 1000).padStart(3, '0')
-  )
-}
+export { mediaKey, timecode } from './reviewMedia.ts'
 export function parseTimecode(value: string) {
   const m = /^(?:(\d{1,4}):)?(\d{1,5})(?:\.(\d{1,3}))?$/.exec(value.trim())
   if (!m || (m[1] && +m[2] >= 60)) return
@@ -260,6 +226,7 @@ export function validReview(input: unknown): input is ReviewBook {
       !isDigest(f.key) ||
       keys.has(f.key) ||
       !intIn(f.duration, 1, maxTime) ||
+      (f.checks !== undefined && (!validCutReview(f.checks) || f.checks.key !== f.key || !f.map)) ||
       !Array.isArray(f.heard) ||
       f.heard.length > Math.ceil(f.duration / segmentMs) ||
       (f.map !== undefined && !validMap(f.map, f.duration))

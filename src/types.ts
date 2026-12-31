@@ -25,6 +25,8 @@ export type ComfyModelStatus = {
   h3Audio?: boolean
   h3Last?: boolean
   h3LastAudio?: boolean
+  h3Native?: boolean
+  h3LastNative?: boolean
   h3TrimGuide?: boolean
   soundOptimized?: boolean
   attention?: WanCapabilities
@@ -78,13 +80,18 @@ export type Shot = {
   takeHistory?: import('./localTake.ts').TakeRecord[]
   pendingRun?: import('./localTake.ts').RenderRun
   alternative?: Partial<Shot>
+  // A fallback may occupy the only candidate slot beside an existing approved take.
+  nativeTrial?: Partial<Shot>
   sourceTake?: string
   // Source numbers on the imported cut. A clip can combine several shots.
   sourceShots?: number[]
   expectation?: string
+  blocking?: import('./motionPlan.ts').Blocking
+  needsBlocking?: true
   transition?: string
   beatCue?: string
   voiceDirection?: string
+  voiceMode?: import('./voiceRoute.ts').VoiceMode
   intonation?: string
   dialogue: string
   seconds: number
@@ -124,6 +131,7 @@ export type Shot = {
   // Keep Wan's explicit input isolated when switching a legacy project to H3.
   h3EndFrame?: string
   videoH3End?: boolean
+  voiceTake?: { plan: import('./voiceRoute.ts').VoicePlan; fault?: string; warning?: string }
   storyFirst?: boolean
   framesOutdated?: boolean
   autoFrameKey?: string

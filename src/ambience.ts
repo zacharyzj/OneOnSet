@@ -260,10 +260,22 @@ export function planAmbience(ep: EpisodeInput, index: number): AmbiencePlan {
         add('bark', 0.52, -2)
       }
     }
-    if (
-      gallop ||
-      cue(local, /蹄声|马蹄|四蹄.{0,6}(?:奔|踏|跑|刨)|(?:驯鹿|马匹|骏马).{0,8}(?:飞奔|疾驰|奔跑|狂奔)/)
-    ) {
+    const moving = shot.blocking?.beats.find((b) => b.kind === 'run' || b.kind === 'walk')
+    const hoofSubject = /马匹|骏马|战马|白马|黑马|四蹄|驯鹿|麋鹿|horse|reindeer|hooves/i.test(
+      [local, ...shot.characters].join(' '),
+    )
+    const footsteps =
+      !!moving ||
+      /跑|急奔|飞奔|疾奔|冲刺|追赶|脚掌|布鞋|鞋底|靴子|双腿|双脚|收步|脚步|足音|\b(?:run(?:s|ner|ning)?|sprint\w*|footsteps?)\b/i.test(
+        [local, shot.expectation].join(' '),
+      )
+    // Old projects also use gallop for offscreen hoofbeats. Keep their timing
+    // unless the action explicitly describes a runner on foot.
+    const hoofCue = cue(
+      local,
+      /蹄声|马蹄|四蹄.{0,6}(?:奔|踏|跑|刨)|(?:驯鹿|马匹|骏马).{0,8}(?:飞奔|疾驰|奔跑|狂奔)/,
+    )
+    if (hoofCue ?? (!!gallop && (hoofSubject || !footsteps))) {
       // A clustered four-beat gallop, with an audible flight phase.
       const stride = /疾驰|飞奔|狂奔|急促|冲出/.test(local) ? 0.385 : 0.59
       const stop = gallop?.end ?? seconds
@@ -275,16 +287,23 @@ export function planAmbience(ep: EpisodeInput, index: number): AmbiencePlan {
           [0.54, 0],
         ])
           if (t + stride * beat < stop) add('hoof', t + stride * beat, level, pan + (beat > 0.3 ? 0.1 : -0.1))
-    } else if (has('step')) {
-      const pace = /跑|快步|急促/.test(local) ? 0.34 : 0.58
-      const limit = /一步/.test(local) ? 1 : /两步/.test(local) ? 2 : Math.ceil(seconds / pace)
-      for (let i = 0; i < limit; i++)
-        add(
-          'step',
-          0.1 + pace * i + rnd(shotSeed + i) * 0.05,
-          -rnd(i + shotSeed) * 3,
-          pan + (i % 2 ? 0.06 : -0.06),
+    } else if (has('step') || (gallop && footsteps) || moving) {
+      const observed = gallop?.source === 'observed' ? gallop : undefined
+      const start = observed?.start ?? moving?.at ?? gallop?.start ?? 0
+      const end =
+        observed?.end ??
+        Math.min(
+          moving?.until ?? gallop?.end ?? seconds,
+          shot.blocking?.beats.find((b) => b.kind === 'stop' && b.at >= start)?.at ?? seconds,
         )
+      const pace = moving?.kind === 'run' || gallop || /跑|快步|急促/.test(local) ? 0.34 : 0.58
+      const count = /(?:只|仅|迈出|走了|退了|后退|向前|向后|退)([一两])步/.exec(local)?.[1]
+      const limit = count === '一' ? 1 : count === '两' ? 2 : Math.ceil(seconds / pace)
+      for (let i = 0; i < limit; i++) {
+        const at = start + 0.1 + pace * i + rnd(shotSeed + i) * 0.05
+        if (at >= end) break
+        add('step', at, -rnd(i + shotSeed) * 3, pan + (i % 2 ? 0.06 : -0.06))
+      }
     }
   }
   const plan = {

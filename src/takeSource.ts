@@ -17,6 +17,7 @@ export type TakeSource = {
   fps?: number
   frames?: number
   audio?: boolean
+  nativeVoice?: boolean
   continued?: boolean
   end?: boolean
   lightx2v?: boolean
@@ -58,6 +59,7 @@ export function validSourceData(value: unknown): value is TakeSource {
           'fps',
           'frames',
           'audio',
+          'nativeVoice',
           'continued',
           'end',
           'lightx2v',
@@ -90,9 +92,10 @@ export function validSourceData(value: unknown): value is TakeSource {
   }
   for (const k of ['outputHash', 'frameHash', 'endFrameHash', 'workflowHash', 'previousHash'])
     if (s[k] !== undefined && !isDigest(s[k])) return false
-  for (const k of ['audio', 'continued', 'end', 'lightx2v'])
+  for (const k of ['audio', 'nativeVoice', 'continued', 'end', 'lightx2v'])
     if (s[k] !== undefined && typeof s[k] !== 'boolean') return false
   if (
+    (s.nativeVoice && (model.id !== h3Model.id || s.audio)) ||
     (s.endFrameHash && !s.end) ||
     (s.end && model.id !== h3Model.id && model.id !== wan14Model.id) ||
     (s.lightx2v !== undefined && model.id !== wan14Model.id)
@@ -169,6 +172,7 @@ export function takeSource(s: Partial<Shot>): TakeSource | undefined {
     lightx2v: model.id === wan14Model.id ? run.lightx2v : undefined,
     end: run.end,
     audio: run.h3Audio,
+    ...(run.h3Native ? { nativeVoice: true } : {}),
     continued: run.h3Continued,
     frameHash: isDigest(inputs?.frame) ? inputs.frame : undefined,
     endFrameHash: run.end && isDigest(inputs?.endFrame) ? inputs.endFrame : undefined,

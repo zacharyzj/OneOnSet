@@ -147,6 +147,8 @@ export async function runMedia(p: Project, ctx: WorkflowContext): Promise<Projec
       else if (selected.takeState === 'uncertain') note(label + ' · 审查结论待定。')
       if (selected.videoSource === 'demo') note(label + ' · 使用离线预演。')
     }
+    if (only === undefined)
+      note('本次导出为送审版。请到审片与对比的成片验收中原速核对动作、各切点和三遍节奏。')
     progress('准备导出音轨与字幕')
     let last = -1
     const blob = await exportEpisode(
@@ -163,7 +165,7 @@ export async function runMedia(p: Project, ctx: WorkflowContext): Promise<Projec
     signal.throwIfAborted()
     const name = 'E' + request.episode + (request.shot ? '-S' + request.shot : '')
     await ctx.exportFile(blob, name + (blob.type.includes('webm') ? '.webm' : '.mp4'))
-    await ctx.checkpoint(p, key, '已导出 ' + name)
+    await ctx.checkpoint(p, key, '已导出 ' + name + (only === undefined ? ' · 待成片验收' : ''))
     return p
   }
   let status: SoundStatus | undefined
