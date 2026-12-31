@@ -1,5 +1,7 @@
 # OneOnSet · 一人片场 Windows 本机组件安装工具包
 
+**剧情配音**　v0.5.36 支持 MiniMax H3 原生对白和独立配音引导。请先查看[配音与听审](docs/dialogue.md)和[H3 节点及模型要求](docs/local-video-iterations.md)。工具包附有[导演 Skill](skills/muxu-director/SKILL.md)和[逐镜审查 Skill](skills/director-review/SKILL.md)。说明中的独立剧情脚本需在[同版源码](https://github.com/zacharyzj/OneOnSet/tree/v0.5.36)根目录运行。
+
 **只用云归档**　可直接在 v0.5.33 及后续桌面版的「云归档 → 阿里云盘 → 直接扫码」页安装和启停 OpenList，无需安装或登记工具包。连接已有 WebDAV 服务也可直接在工作室操作。详见 [OpenList 与 WebDAV 云归档](docs/releases/v0.5.33.md)。
 
 **记住此设备**　v0.5.35 起，可在「直接扫码」勾选「记住此设备」，重启后自动恢复登录。默认关闭。详见[设备登录、退出和重试](docs/releases/v0.5.35.md)。
@@ -10,7 +12,7 @@
 
 双击 OneOnSet EXE 即可打开工作室。需要用本机显卡生成图片、视频、配音、口型或配乐时，再安装相应组件。工具包包含安装脚本和说明，运行安装命令时会联网下载运行环境与模型。
 
-升级到 0.5.21 时，请等渲染结束并退出 OneOnSet，将同版本工具包的 `scripts`、`docs` 和 `package.json` 更新到已登记的独立组件目录，保留原位置的 `.local` 模型和运行环境。使用源码目录作为组件目录时直接更新源码。千问 1.7B 配音需要新版 `scripts/qwen-tts.py` 和 `scripts/setup-local.mjs`。已有 0.6B 用户可以按下表补装表演指令或声线设计模型，保留现有音色与录音。安装位置不变时，重启 OneOnSet 并刷新组件即可。默认增强口型流程需要 `local:sync`、`local:latentsync` 和 `local:postprocess`。
+更新独立安装工具包时，请等渲染结束并退出 OneOnSet，将同版本工具包的 `scripts`、`docs`、`skills` 和 `package.json` 更新到已登记的独立组件目录，保留原位置的 `.local` 模型和运行环境。使用源码目录作为组件目录时直接更新源码。千问 1.7B 配音需要新版 `scripts/qwen-tts.py` 和 `scripts/setup-local.mjs`。已有 0.6B 用户可以按下表补装表演指令或声线设计模型，保留现有音色与录音。安装位置不变时，重启 OneOnSet 并刷新组件即可。默认增强口型流程需要 `local:sync`、`local:latentsync` 和 `local:postprocess`。
 
 **只用 MiniMax H3**　可以跳过工具包安装和登记。在已有 ComfyUI Desktop 中备好 H3 模型，启动本机服务，再到 OneOnSet「模型接入 → ComfyUI 本机」点「刷新状态」。权重清单和接入步骤见 `docs/local-video-iterations.md`。
 

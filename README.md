@@ -4,27 +4,33 @@
 
 OneOnSet 是一款本地优先的 AI 影视工作室。你可以在同一个工作区里写剧本、设计角色和场景、拆分镜头、剪辑并导出短剧或音乐短片。审片时，按成片时间找到对应分镜，重做单个镜头并检查前后衔接。每个项目都能单独配置编剧、美术统筹和分镜导演使用的模型，独立保存对话、剧本历史和提示词。
 
-**[下载 OneOnSet v0.5.31 · Windows x64](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.31/OneOnSet-0.5.31-win-x64.exe)**　·　[本机组件安装工具包（可选）](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.31/OneOnSet-0.5.31-local-tools.zip)　·　[更新说明与 SHA-256 校验文件](https://github.com/zacharyzj/OneOnSet/releases/tag/v0.5.31)
+**[下载 OneOnSet v0.5.36 · Windows x64](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.36/OneOnSet-0.5.36-win-x64.exe)**　·　[本机组件安装工具包（可选）](https://github.com/zacharyzj/OneOnSet/releases/download/v0.5.36/OneOnSet-0.5.36-local-tools.zip)　·　[更新说明与 SHA-256 校验文件](https://github.com/zacharyzj/OneOnSet/releases/tag/v0.5.36)
 
 **旧版升级**　保存项目，退出旧版，在同一 Windows 账户下直接打开 OneOnSet。原来的项目、素材、设置和已登记的本机组件会继续使用。请保留 `%LOCALAPPDATA%\MuxuStudio` 及原组件目录，无需改名或迁移。已有客户端仍可使用 `muxu` 连接名和 `muxu-director` 技能。
 
-[v0.5.31 审片与局部返修](docs/releases/v0.5.31.md) · [多窗口制作](docs/releases/v0.5.30.md) · [大项目性能测试](docs/large-project-performance.md)
+[v0.5.36 剧情配音与听审](docs/releases/v0.5.36.md) · [v0.5.31 审片与局部返修](docs/releases/v0.5.31.md) · [多窗口制作](docs/releases/v0.5.30.md) · [大项目性能测试](docs/large-project-performance.md)
 
 ## Windows 桌面版
 
 从 v0.5.7 起，点击右上角「本地工作区」旁的「打开本地路径」，即可在 Windows 资源管理器中定位到当前工作区的 `IndexedDB` 目录。窄窗口下按钮只显示文件夹图标。剧本、分镜和素材由所有项目共用的数据库管理，没有按项目命名的独立文件夹。请勿直接修改数据库文件。
 
-双击 `OneOnSet-0.5.31-win-x64.exe` 打开工作室。重复双击会唤回已打开的窗口。关闭窗口会同时停止内置服务。正常启动不会打开浏览器或控制台。只有主动选择 CLI 登录时，第三方登录流程可能需要浏览器或终端。
+双击 `OneOnSet-0.5.36-win-x64.exe` 打开工作室。重复双击会唤回已打开的窗口。关闭窗口会同时停止内置服务。正常启动不会打开浏览器或控制台。只有主动选择 CLI 登录时，第三方登录流程可能需要浏览器或终端。
 
-### 定稿来源与审片（源码版）
+### 剧情配音与听审（v0.5.36）
+
+- 在「助手分工 → 视频生成」选择本机 MiniMax H3，再在生成窗口设置「对白方式」。写实单人短句可试原生对白，多人、固定音色和严格节拍可用 Qwen3-TTS 或已有干声引导。原生录制无需预配音。
+- 在「审片与对比 → 成片验收」逐句盲听并核对口型与表情，再检查切点和整片。原生失败时保留试拍，在允许返工且具备引导能力时最多自动回退一次。详见[配音与回退](docs/dialogue.md)和[五项审片检查](docs/director-checks.md)。
+- 老用户可在本机 MCP 面板点「更新配置与 Skill」，重连后在新会话接续。已有工程保留原来的镜头和配音。
+
+### 定稿来源与审片
 
 - 在「表演时间表与版本」核对每个版本的生成模型、种子、底片规格、实际参考图和裁切记录。已有成片工程可按本机回执补录，原文件保留。
 - 本机 MiniMax H3 和 Wan A14B 可以分别指定本镜尾帧。用「审片与对比」同屏比较底片、当前版、候选或两份导出，按时码标记问题，也能单独听成片并记录漏听区间。
-- 详见[补录旧定稿、同屏对比和整片听审](docs/take-review.md)。新源码兼容旧工作区、旧定稿和原有云归档。旧版客户端打开定稿时请继续使用原包。
+- 详见[补录旧定稿、同屏对比和整片听审](docs/take-review.md)。新版兼容旧工作区、旧定稿和原有云归档。旧版客户端打开定稿时请继续使用原包。
 
-### 云归档（v0.5.35 源码版）
+### 云归档
 
-- **[记住此设备](docs/releases/v0.5.35.md)**　打开「云归档 → 阿里云盘 → 直接扫码」，安装并启动本机 OpenList，勾选「记住此设备」后扫码一次。下次启动会自动恢复原账号和云盘。默认不勾选，可随时退出并忘记此设备。仅在私人 Windows 账户下使用。上方 v0.5.31 下载版不含云归档功能。
+- **[记住此设备](docs/releases/v0.5.35.md)**　打开「云归档 → 阿里云盘 → 直接扫码」，安装并启动本机 OpenList，勾选「记住此设备」后扫码一次。下次启动会自动恢复原账号和云盘。默认不勾选，可随时退出并忘记此设备。仅在私人 Windows 账户下使用。
 - 只保存一个成片版本时，在「归档范围」核对定稿名称、分镜数和素材容量。本机会匹配同项目的 `.muxucut`，也可以手动「选择定稿工程」或保存当前剪辑。定稿只保留这一版使用的素材和可编辑时间线，跳过试剪、历史对话和额外附件，并始终保留原工作区。详见[定稿选择和容量说明](docs/releases/v0.5.34.md)。
 - 如需保留完整剧本历史、对话和外部附件，可改选「工作区全量快照」。
 - Windows x64 版按需安装 OpenList，无需另行申请开发者应用。直接扫码和令牌刷新会用到 OpenList 在线服务。
@@ -81,7 +87,7 @@ npm run package:win
 npm run package:tools
 ```
 
-打包结果位于 `release/`，包括 `OneOnSet-0.5.35-win-x64.exe`、`OneOnSet-0.5.35-local-tools.zip` 和各自的 `.sha256` 文件。只需桌面程序时可跳过最后一步。
+打包结果位于 `release/`，包括 `OneOnSet-0.5.36-win-x64.exe`、`OneOnSet-0.5.36-local-tools.zip` 和各自的 `.sha256` 文件。只需桌面程序时可跳过最后一步。
 
 首次打包从 NuGet 获取固定版本的 WebView2 SDK，校验 SHA-256 后缓存到 `.local/webview2`。脚本先执行类型检查和前端构建，使用 [Node.js 单文件应用](https://nodejs.org/api/single-executable-applications.html) 嵌入服务和静态资源，再用系统 .NET Framework 的 64 位 C# 编译器生成带图标和版本信息的 Windows 图形程序。
 
@@ -274,7 +280,7 @@ node scripts/wan-trial.mjs .local/trial/shot.json --check
 
 左上角带三角「适配简单场景」的内置风格是试拍建议。都市写实适合窗边对话，日系动画适合单人侧脸和细微表情，悬疑电影适合室内反应特写。「卡通雪地」提供大橘猫背着兔子背包滑雪的示例，建议 16:9、侧面跟拍一次转弯，保留雪板与雪面的接触。悬停角标可以查看拍法。标记不会自动勾选开关，其他风格同样可以简化。
 
-### 批量制作与本机加速（源码版）
+### 批量制作与本机加速
 
 在「模型接入设置 → 本机批量与推理引擎」开启进程复用。连续处理同一模型的配音、口型、配乐和 C++ 生图可省去重复加载。纯 CPU 任务和 GPU 任务分别排队。空闲时可以点「释放常驻组件」，也可以等工作室自动回收。
 
@@ -374,7 +380,7 @@ A14B 会下载 [QuantStack 的 HighNoise 与 LowNoise 两份 Q4_K_M](https://hug
 
 ### 角色音色、配音、口型与环境音
 
-新镜头可先配音再生成视频。已有 0.6B 的工作区用 `npm run local:speech -- setup --part instructed` 补装千问 1.7B。需要按文字设计声线时再运行 `npm run local:speech -- setup --part design`。在「资产 → 角色音色」绑定声音并填写年龄、音质和说话习惯，进入「分镜详情 → 配音与配乐」选择「跟随导演与剧情」。开启「同角色连续录制，按分镜拆分」后，使用「本集先配音并调整时长」可跨镜合录同一角色的对白，按停顿切分后逐镜保存。单镜重录只影响当前镜头。详见[逐句表演与分镜节奏](docs/qwen-tts.md#按表演要求配音)。
+使用独立配音时，可先配音再生成视频。已有 0.6B 的工作区用 `npm run local:speech -- setup --part instructed` 补装千问 1.7B。需要按文字设计声线时再运行 `npm run local:speech -- setup --part design`。在「资产 → 角色音色」绑定声音并填写年龄、音质和说话习惯，进入「分镜详情 → 配音与配乐」选择「跟随导演与剧情」。开启「同角色连续录制，按分镜拆分」后，使用「本集先配音并调整时长」可跨镜合录同一角色的对白，按停顿切分后逐镜保存。单镜重录只影响当前镜头。详见[逐句表演与分镜节奏](docs/qwen-tts.md#按表演要求配音)。
 
 适用于支持 CUDA 的 Windows x64 环境。本机实测平台为 RTX 4080 16 GB 和 64 GB 系统内存。安装需要网络，推理在本机完成。根据需要在项目根目录运行以下命令。安装器会准备项目内的 uv 和 Python 3.11，各模型使用独立的虚拟环境。建议一次安装一个组件，保留下载缓存方便中断后重新执行。
 
